@@ -196,3 +196,117 @@ def test_penv_can_import_probes_the_target_interpreter():
     assert Esp32Family._penv_can_import(sys.executable, "json")
     assert not Esp32Family._penv_can_import(
         sys.executable, "no_such_module_for_sure")
+
+
+def _fake_platform_install(path, version, spec):
+    """A platforms-dir entry as PIO leaves it: the manifest plus the
+    .piopm metadata recording where the install came from."""
+    import json
+
+    path.mkdir(parents=True)
+    (path / "platform.json").write_text(json.dumps({
+        "name": "espressif32", "title": "fixture",
+        "description": "fixture", "version": version}), encoding="utf-8")
+    (path / ".piopm").write_text(json.dumps({
+        "type": "platform", "name": "espressif32", "version": version,
+        "spec": spec}), encoding="utf-8")
+
+
+def test_upstream_platform_installs_into_its_own_pool(tmp_path, monkeypatch):
+    """Our upstream checkouts live in <core_dir>/seeed-upstream, never in
+    the user's platforms directory: installing the same platform name into
+    the shared directory lets PIO move the user's own install aside
+    (<name>@<version>) and resolve their unpinned projects to ours."""
+    import os
+    from pathlib import Path
+
+    from platformio.package.manager.platform import PlatformPackageManager
+    from platformio.package.meta import PackageSpec
+
+    from families.espressif import Esp32Family
+
+    esp32 = ChipFamily.get("esp32")
+    core_dir = tmp_path / "core"
+    user_dir = core_dir / "platforms"
+    _fake_platform_install(
+        user_dir / "espressif32", "55.2.0",
+        {"owner": "pioarduino", "id": 1, "name": "espressif32",
+         "requirements": None, "uri": None})
+    monkeypatch.setenv("PLATFORMIO_CORE_DIR", str(core_dir))
+    installed_into = []
+
+    def _fake_install(self, spec, skip_dependencies=False):
+        installed_into.append(self.package_dir)
+        _fake_platform_install(
+            Path(self.package_dir) / "espressif32", "55.3.312",
+            {"owner": None, "id": None, "name": "espressif32",
+             "requirements": None, "uri": "git+" + esp32.upstream_version})
+        return PlatformPackageManager(
+            package_dir=self.package_dir).get_package(PackageSpec(spec))
+
+    monkeypatch.setattr(PlatformPackageManager, "install", _fake_install)
+    lock_checks = iter([False, True])  # nothing in the pool yet, locked after
+    monkeypatch.setattr(Esp32Family, "_upstream_matches_lock",
+                        lambda self: next(lock_checks))
+    monkeypatch.setattr(Esp32Family, "_write_upstream_lock_marker",
+                        lambda self: None)
+
+    resolved = Esp32Family()._ensure_upstream_platform(None)
+
+    pool = core_dir / "seeed-upstream"
+
+    def same(a, b):
+        return os.path.normcase(os.path.normpath(str(a))) == os.path.normcase(
+            os.path.normpath(str(b)))
+
+    assert len(installed_into) == 1 and same(installed_into[0], pool)
+    assert same(resolved, pool / "espressif32")
+    # the user's own install is exactly as it was, and does not resolve to ours
+    assert sorted(os.listdir(user_dir)) == ["espressif32"]
+    assert PlatformPackageManager().get_package(
+        PackageSpec(esp32.upstream_version)) is None
+
+
+def test_lock_change_removes_only_our_stale_install(tmp_path, monkeypatch):
+    """Reinstalling after a lock change removes our stale install by
+    package item. By name, PIO's uninstall resolves to the highest
+    version installed — the USER's registry install of the same platform
+    whenever that one is newer — and deletes it."""
+    from types import SimpleNamespace
+
+    from platformio.package.manager.platform import PlatformPackageManager
+
+    from families.espressif import Esp32Family
+
+    def _pkg(name, external, uri):
+        return SimpleNamespace(metadata=SimpleNamespace(
+            name=name, spec=SimpleNamespace(external=external, uri=uri)))
+
+    esp32 = ChipFamily.get("esp32")
+    locked_repo = "git+" + esp32.upstream_version.rsplit("#", 1)[0]
+    registry = _pkg("espressif32", False, None)
+    stale = _pkg("espressif32", True, locked_repo + "#" + "0" * 40)
+    unrelated = _pkg("nordicnrf52", True, "git+https://example.com/n.git#1")
+    removed, installed = [], []
+    monkeypatch.setattr(PlatformPackageManager, "get_installed",
+                        lambda self: [registry, stale, unrelated])
+    monkeypatch.setattr(PlatformPackageManager, "uninstall",
+                        lambda self, pkg, skip_dependencies=False:
+                        removed.append(pkg))
+    monkeypatch.setattr(PlatformPackageManager, "install",
+                        lambda self, spec, skip_dependencies=False:
+                        installed.append(spec))
+    upstream_dir = tmp_path / "espressif32"
+    (upstream_dir / ".git").mkdir(parents=True)
+    monkeypatch.setattr(Esp32Family, "_upstream_platform_dir",
+                        lambda self: str(upstream_dir))
+    monkeypatch.setattr(Esp32Family, "_write_upstream_lock_marker",
+                        lambda self: None)
+    lock_checks = iter([False, True])  # stale before the install, locked after
+    monkeypatch.setattr(Esp32Family, "_upstream_matches_lock",
+                        lambda self: next(lock_checks))
+
+    Esp32Family()._ensure_upstream_platform(None)
+
+    assert removed == [stale]
+    assert installed == [esp32.upstream_version]
