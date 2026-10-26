@@ -79,29 +79,6 @@ def _parse_python_deps(source):
     return {}
 
 
-class UpstreamPlatformProxy:
-    """Runtime shim replacing the static forwarding files.
-
-    The upstream pioarduino builders locate their own companion modules
-    through env.PioPlatform().get_dir() — the HOST platform directory —
-    (spiffsgen.py, penv_setup.py, component_manager.py, boards/<id>.py).
-    Handing them this proxy makes get_dir() resolve to the upstream
-    package so every such lookup lands inside the upstream copy, while
-    everything else (packages, install_tool, debug) forwards to the
-    real host platform.
-    """
-
-    def __init__(self, host, upstream_dir):
-        self._host = host
-        self._upstream_dir = upstream_dir
-
-    def get_dir(self):
-        return self._upstream_dir
-
-    def __getattr__(self, name):
-        return getattr(self._host, name)
-
-
 class Esp32Family(ChipFamily):
     family_ids = ("esp32",)
 
@@ -123,21 +100,6 @@ class Esp32Family(ChipFamily):
     )
     # configure_esp_default_packages drops these for RISC-V-only MCUs.
     owned_packages = ("toolchain-xtensa-esp-elf", "toolchain-esp32ulp")
-
-    # Our upstream checkouts get a pool of their own: installing the same
-    # platform name into the user's <core_dir>/platforms lets PIO move
-    # their own install aside (<name>@<version>) and resolve their
-    # unpinned projects to ours. Here nothing of theirs is touched.
-    UPSTREAM_POOL_DIRNAME = "seeed-upstream"
-
-    def _upstream_pm(self):
-        """PlatformIO's platform manager pointed at our upstream pool, so
-        its install / lock / uninstall machinery never touches the user's
-        platforms directory."""
-        from platformio.package.manager.platform import PlatformPackageManager
-        from platformio.project.config import ProjectConfig
-        core_dir = ProjectConfig.get_instance().get("platformio", "core_dir")
-        return PlatformPackageManager(join(core_dir, self.UPSTREAM_POOL_DIRNAME))
 
     # penv packages seeded from the upstream builder's own dependency
     # list (builder/penv_setup.py -> python_deps). Keys index that dict
@@ -233,125 +195,6 @@ class Esp32Family(ChipFamily):
         self._ensure_upstream_platform(platform)
         self.seed_penv_deps()
         self._prefer_local_esp_tools(platform)
-
-    def _upstream_platform_dir(self):
-        """Directory of the installed upstream platform package.
-
-        Resolved through the package manager over our own pool (see
-        _upstream_pm), not composed as a path: PIO may suffix the
-        directory. Falls back to the conventional path while nothing is
-        installed (first run, error messages)."""
-        from platformio.package.meta import PackageSpec
-        pm = self._upstream_pm()
-        pkg = pm.get_package(PackageSpec(self.upstream_version))
-        return pkg.path if pkg else join(pm.package_dir, self.upstream_platform)
-
-    def _upstream_matches_lock(self):
-        """True when the installed upstream checkout is the locked commit.
-
-        Primary source is the .upstream-lock marker written after a
-        successful install: it survives directory copies (offline
-        distribution, CI cache extraction), unlike the .git checkout
-        which only exists for git-clone installs. Falls back to
-        rev-parse for pre-marker installs."""
-        upstream_dir = self._upstream_platform_dir()
-        locked_sha = self.upstream_version.rsplit("#", 1)[-1]
-        try:
-            with open(join(upstream_dir, ".upstream-lock"), encoding="utf-8") as fp:
-                return fp.read().strip().lower() == locked_sha.lower()
-        except OSError:
-            pass
-        if not os.path.isdir(join(upstream_dir, ".git")):
-            return False
-        import subprocess
-        try:
-            result = subprocess.run(
-                ["git", "-C", upstream_dir, "rev-parse", "HEAD"],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                text=True, check=True)
-        except (OSError, subprocess.CalledProcessError):
-            return False
-        return result.stdout.strip().lower().startswith(locked_sha[:7].lower())
-
-    def _ensure_upstream_platform(self, platform):
-        """Install the locked upstream pioarduino platform via
-        PlatformPackageManager.
-
-        pioarduino ships a platform.json manifest (no package.json), so
-        the regular tool-package channel refuses it;
-        PlatformPackageManager accepts platform.json and installs into
-        our own pool, apart from the user's platforms dir (see
-        _upstream_pm). Dependencies are skipped — this platform owns
-        its package set. The locked spec lives in upstream_version
-        (kept here, not in platform.json's packages: it is a source
-        reference, not a core-installable package). When the lock moves,
-        a stale install is uninstalled first so the upgrade is
-        maintainer-driven but automatic in effect (handbook 4.7).
-
-        Only called when this build requires an ESP32 framework script,
-        so a failed install is fatal here (fail fast in configure,
-        with the spec and remedy in the message) instead of surfacing
-        as a missing builder deep inside SCons.
-        """
-        if not self.upstream_version:
-            return None
-        if self._upstream_matches_lock():
-            self._write_upstream_lock_marker()
-            return self._upstream_platform_dir()
-
-        def _fail(reason):
-            sys.stderr.write(
-                "Error: this build needs the upstream '%s' platform "
-                "package (locked spec: %s) and it is not installed: %s\n"
-                "Fix: retry online (auto-installed on first build), or "
-                "pre-seed %s from a machine that has it.\n"
-                % (self.upstream_platform, self.upstream_version, reason,
-                   join(self._upstream_pm().package_dir,
-                        self.upstream_platform)))
-            sys.exit(1)
-
-        try:
-            from platformio.package.meta import PackageSpec
-            pm = self._upstream_pm()
-            # Remove a stale install from a previous lock (same repo,
-            # other revision) — by package item, never by name: by name
-            # PIO picks the highest version, which is the USER's registry
-            # install of the same platform whenever that one is newer.
-            # skip_dependencies: pioarduino's uninstall would otherwise
-            # remove shared packages (framework-espidf, toolchains) that
-            # this platform installed itself.
-            locked_repo = PackageSpec(self.upstream_version).uri.split("#")[0]
-            for pkg in pm.get_installed():
-                meta = pkg.metadata
-                if not meta:
-                    continue
-                spec = meta.spec
-                if (meta.name == self.upstream_platform
-                        and spec.external
-                        and spec.uri.split("#")[0] == locked_repo):
-                    pm.uninstall(pkg, skip_dependencies=True)
-            pm.install(self.upstream_version, skip_dependencies=True)
-        except Exception as e:
-            _fail("install failed: %s" % e)
-
-        if not self._upstream_matches_lock():
-            _fail("installed version does not match the lock")
-
-        self._write_upstream_lock_marker()
-        # Resolved again: the first install may have landed at
-        # <name>@src-<hash>, not at the conventional path.
-        return self._upstream_platform_dir()
-
-    def _write_upstream_lock_marker(self):
-        """Persist the lock marker so copied/deployed checkouts (no
-        .git) are recognized without network access."""
-        try:
-            with open(join(self._upstream_platform_dir(), ".upstream-lock"),
-                      "w", encoding="utf-8") as fp:
-                fp.write(self.upstream_version.rsplit("#", 1)[-1])
-        except OSError as e:
-            print("Warning: could not write upstream lock marker: %s" % e)
-
 
     def post_configure_packages(self, platform, variables, targets):
         return self._expand_stub_tools_via_upstream(platform)
@@ -566,19 +409,8 @@ class Esp32Family(ChipFamily):
         esp_build.py was an official-v6.9.0-era copy of the same file;
         this returns to the upstream mainline. Host-side expectations
         the upstream builder has of its platform object are adapted by
-        wrap_platform / setup_python_env below."""
+        wrap_platform (base) / setup_python_env below."""
         return join(self._upstream_platform_dir(), "builder", "main.py")
-
-    def wrap_platform(self, platform, env):
-        """Hook for the dispatchers: replace env.PioPlatform() with an
-        UpstreamPlatformProxy for the duration of the upstream script
-        (see that class). Returns the original callable so the caller
-        can restore it afterwards."""
-        original = env.PioPlatform
-        upstream_dir = self._upstream_platform_dir()
-        if os.path.isfile(join(upstream_dir, "platform.json")):
-            env.PioPlatform = lambda: UpstreamPlatformProxy(original(), upstream_dir)
-        return original
 
     def setup_python_env(self, platform, env):
         """Host adapter for the upstream builder's
@@ -741,7 +573,7 @@ class Esp32Family(ChipFamily):
     def framework_script(self, platform, framework, board):
         """Both ESP32 frameworks load upstream pioarduino scripts
         (platform espressif32, locked by upstream_version, installed into
-        our own pool by _ensure_upstream_platform) — no local
+        the platforms dir by _ensure_upstream_platform) — no local
         copies."""
         if framework not in ("arduino", "espidf"):
             return None
