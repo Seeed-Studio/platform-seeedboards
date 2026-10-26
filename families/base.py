@@ -38,7 +38,7 @@ Upstream loading (families that declare ``upstream_platform``):
 """
 
 import sys
-from os.path import isdir, isfile, join
+from os.path import abspath, dirname, isdir, isfile, isabs, join
 
 
 class UpstreamPlatformProxy:
@@ -205,6 +205,15 @@ class ChipFamily:
         (PIOPLATFORM override), or None to keep this platform's name."""
         return None
 
+    def host_dir(self):
+        """This platform repo's root, derived from this file's location.
+
+        Use instead of env.PioPlatform().get_dir() in SCons-time code:
+        families that load an upstream builder run with PioPlatform
+        wrapped (get_dir() = the upstream package), and any host path
+        built from it would silently target the upstream copy."""
+        return dirname(dirname(abspath(__file__)))
+
     # ------------------------------------------------------------------
     # Upstream platform loading (families that declare upstream_platform)
     # ------------------------------------------------------------------
@@ -336,7 +345,16 @@ class ChipFamily:
         original = env.PioPlatform
         upstream_dir = self._upstream_platform_dir()
         if isfile(join(upstream_dir, "platform.json")):
-            env.PioPlatform = lambda: UpstreamPlatformProxy(original(), upstream_dir)
+            host = original()
+            # PIO core resolves a framework's relative script against
+            # get_dir(), which the proxy points at the upstream package:
+            # rewrite them against this repo first, or the dispatch would
+            # load the upstream's framework shims instead of ours.
+            for fw_opts in (host.frameworks or {}).values():
+                script = fw_opts.get("script")
+                if script and not isabs(script):
+                    fw_opts["script"] = join(host.get_dir(), script)
+            env.PioPlatform = lambda: UpstreamPlatformProxy(host, upstream_dir)
         return original
 
     # ------------------------------------------------------------------
