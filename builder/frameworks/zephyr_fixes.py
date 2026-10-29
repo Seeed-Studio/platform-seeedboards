@@ -4,7 +4,8 @@ Zephyr framework fixes applier (directory convention -- no registry).
 
 Every file under
 
-    zephyr/<family>/boards/seeed/<board>/fixes/
+    zephyr/fixes/                                (framework level: every board)
+    zephyr/<family>/boards/seeed/<board>/fixes/   (board level: that board)
 
 is a fix for the installed framework-zephyr package; the directory IS the
 registration:
@@ -13,6 +14,10 @@ registration:
     <framework-relative-path>.patch    unified-diff patch (idempotent)
     fixes.baseline                     "<target> <sha256>" of the pristine
                                        upstream file this fix was cut against
+
+Framework-level fixes (engine patches under zephyr/fixes/scripts/) apply
+first, board-level fixes on top, so a board fix may re-shape a framework
+file by landing after it.
 
 Content gating replaces version strings: before a fix lands (or when a
 patch hunk fails to match), the framework package's file is compared against
@@ -59,17 +64,30 @@ _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 _ARTIFACT_SUFFIXES = ("~", ".orig", ".rej", ".bak")
 
 
-def apply_all(platform_dir, framework_dir, zephyr_board, version, lease):
-    """Apply every fix under zephyr/<family>/boards/seeed/<zephyr_board>/fixes/.
+FRAMEWORK_FIXES_DIR = ("zephyr", "fixes")
 
-    Boards without a fixes/ directory are a no-op (nRF54 boards ship none).
+
+def apply_all(platform_dir, framework_dir, zephyr_board, version, lease):
+    """Apply framework-level fixes (zephyr/fixes/), then this board's fixes
+    under zephyr/<family>/boards/seeed/<zephyr_board>/fixes/.
+
+    Boards without a board-level fixes/ directory get the framework level
+    only (nRF54 boards ship none).
     """
+    _apply_fixes_dir(
+        join(platform_dir, *FRAMEWORK_FIXES_DIR), framework_dir,
+        "framework (all boards)", version, lease)
     matches = sorted(glob.glob(
         join(platform_dir, "zephyr", "*", "boards", "*", zephyr_board, "fixes")))
     fixes_dir = matches[0] if matches else None
     if not fixes_dir or not os.path.isdir(fixes_dir):
         return  # this board ships no local fixes
+    _apply_fixes_dir(fixes_dir, framework_dir, zephyr_board, version, lease)
 
+
+def _apply_fixes_dir(fixes_dir, framework_dir, zephyr_board, version, lease):
+    if not os.path.isdir(fixes_dir):
+        return
     baseline = _load_baseline(fixes_dir)
     applied = []
     no_baseline = []
@@ -79,7 +97,15 @@ def apply_all(platform_dir, framework_dir, zephyr_board, version, lease):
         # keys and framework-package paths are "/"-separated -- normalize
         # or every target looks unmatched on Windows (baseline gating dead).
         rel = os.path.relpath(src, fixes_dir).replace(os.sep, "/")
-        target = rel[: -len(PATCH_SUFFIX)] if rel.endswith(PATCH_SUFFIX) else rel
+        if rel.endswith(PATCH_SUFFIX):
+            # The patch's own +++ header is the target of record (a patch
+            # file's name is just a label; several patches may edit the
+            # same file). Baseline keys use that target, not the name.
+            target = zephyr_patch.patch_target(src)
+            if not target:
+                raise RuntimeError("patch has no +++ target header: %s" % src)
+        else:
+            target = rel
         expected = baseline.get(target)
 
         if rel.endswith(PATCH_SUFFIX):
