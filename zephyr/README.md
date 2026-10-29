@@ -3,11 +3,10 @@
 This directory carries everything Zephyr needs beyond the stock
 `framework-zephyr` package: board definitions, bundled west modules, and
 fixes for upstream gaps. Applied before the build by
-`builder/frameworks/zephyr.py` + `builder/frameworks/zephyr_fixes.py` +
-`builder/frameworks/zephyr_modules.py`. None of it stays in the package:
-the package is shared with the user's other Zephyr platforms, so every
-edit is undone when the build process ends (see
-[The package is shared](#the-package-is-shared)).
+`builder/frameworks/zephyr/` (main + lease + fixes + modules + patch +
+override). None of it stays in the package: the package is shared with the
+user's other Zephyr platforms, so every edit is undone when the build
+process ends (see [The package is shared](#the-package-is-shared)).
 
 ## Layout
 
@@ -47,7 +46,7 @@ patch's own `+++` header, and that path keys `fixes.baseline`.
 
 Apply order: framework level first, board level on top -- a board fix may
 re-shape a framework file by landing after it. Every fix is written
-through the lease (`builder/frameworks/zephyr_lease.py`): the installed
+through the lease (`builder/frameworks/zephyr/lease.py`): the installed
 file is back when the build process ends, and the fix is applied again on
 the next build.
 
@@ -129,7 +128,7 @@ same directory — the official vendor platforms included, and they build
 from it as installed. The edits this platform needs are therefore made for
 the duration of one build:
 
-- `builder/frameworks/zephyr_lease.py` takes an exclusive lock on the
+- `builder/frameworks/zephyr/lease.py` takes an exclusive lock on the
   package, saves the installed copy of every file it is about to change
   under `<package>/.seeed/saved/`, and puts everything back when the build
   process exits. That covers the engine patches, the fixes of both levels,
@@ -153,12 +152,12 @@ builds (`scripts/ci/framework_digest.py`) and fails on any difference.
 
 ## Tooling layout
 
-- `builder/frameworks/zephyr.py`           — orchestrator: boards copy, env prep, module provisioning, fixes, engine SConscript
-- `builder/frameworks/zephyr_lease.py`     — the lease every edit under the package goes through (see above)
-- `builder/frameworks/zephyr_modules.py`   — module provisioner (pin.yml gates, vendored refresh, pinned clones)
-- `builder/frameworks/zephyr_fixes.py`     — fixes walker (framework + board + module level, baseline gating)
-- `builder/frameworks/zephyr_patch.py`     — executor A: applies one `.patch` (idempotent, new-block-first)
-- `builder/frameworks/zephyr_override.py`  — executor B: copies one override (baseline verification)
+- `builder/frameworks/zephyr/main.py`      — orchestrator: boards copy, env prep, module provisioning, fixes, engine SConscript
+- `builder/frameworks/zephyr/lease.py`     — the lease every edit under the package goes through (see above)
+- `builder/frameworks/zephyr/modules.py`   — module provisioner (pin.yml gates, vendored refresh, pinned clones)
+- `builder/frameworks/zephyr/fixes.py`     — fixes walker (framework + board + module level, baseline gating)
+- `builder/frameworks/zephyr/patch.py`     — executor A: applies one `.patch` (idempotent, new-block-first)
+- `builder/frameworks/zephyr/override.py`  — executor B: copies one override (baseline verification)
 
 The executors are stateless pure functions: besides the lease they write
 through, they only know "source file + root + target path"; they read no

@@ -10,7 +10,7 @@ when the build process ends. Includes baseline_sha verification to catch
 silent regressions when the framework package is upgraded (a whole-file
 override could silently clobber a newer upstream file).
 
-Dispatched by builder/frameworks/zephyr_fixes.py. Interface:
+Dispatched by builder/frameworks/zephyr/fixes.py. Interface:
     apply_override(src_override, framework_dir, target_relpath, lease, baseline_sha=None)
 """
 
