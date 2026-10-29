@@ -74,7 +74,7 @@ def apply_all(platform_dir, framework_dir, zephyr_board, version, lease):
     Boards without a board-level fixes/ directory get the framework level
     only (nRF54 boards ship none).
     """
-    _apply_fixes_dir(
+    apply_fixes_dir(
         join(platform_dir, *FRAMEWORK_FIXES_DIR), framework_dir,
         "framework (all boards)", version, lease)
     matches = sorted(glob.glob(
@@ -82,10 +82,17 @@ def apply_all(platform_dir, framework_dir, zephyr_board, version, lease):
     fixes_dir = matches[0] if matches else None
     if not fixes_dir or not os.path.isdir(fixes_dir):
         return  # this board ships no local fixes
-    _apply_fixes_dir(fixes_dir, framework_dir, zephyr_board, version, lease)
+    apply_fixes_dir(fixes_dir, framework_dir, zephyr_board, version, lease)
 
 
-def _apply_fixes_dir(fixes_dir, framework_dir, zephyr_board, version, lease):
+def apply_fixes_dir(fixes_dir, target_root, label, version=None, lease=None):
+    """Apply one fixes/ directory (v2 convention) onto target_root.
+
+    target_root is the framework-zephyr package for framework/board-level
+    fixes, or a module tree for a module's own fixes/ (applied right after
+    the module lands in the cache). label names the source in logs. Every
+    edit is written through the lease.
+    """
     if not os.path.isdir(fixes_dir):
         return
     baseline = _load_baseline(fixes_dir)
@@ -109,9 +116,9 @@ def _apply_fixes_dir(fixes_dir, framework_dir, zephyr_board, version, lease):
         expected = baseline.get(target)
 
         if rel.endswith(PATCH_SUFFIX):
-            _apply_patch_with_context(src, framework_dir, target, expected, lease)
+            _apply_patch_with_context(src, target_root, target, expected, lease)
         else:
-            zephyr_override.apply_override(src, framework_dir, target, lease, expected)
+            zephyr_override.apply_override(src, target_root, target, lease, expected)
 
         applied.append(target)
         if not expected:
@@ -129,8 +136,8 @@ def _apply_fixes_dir(fixes_dir, framework_dir, zephyr_board, version, lease):
             "upstream sha256 so framework upgrades are detected" % ", ".join(no_baseline)
         )
     print(
-        "Applied %d Zephyr fix(es) for board '%s' (Zephyr %s)"
-        % (len(applied), zephyr_board, version)
+        "Applied %d Zephyr fix(es) for %s (Zephyr %s)"
+        % (len(applied), label, version)
     )
 
 
