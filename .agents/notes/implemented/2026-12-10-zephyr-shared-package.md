@@ -28,7 +28,7 @@ projects build, and it outlives the build that needed it.
   build process, the installed copy of each file is saved under
   `<package>/.seeed/saved/`, and everything is put back when the process
   exits. This covers the `platformio-build.py` compatibility patches, the
-  `zephyr/fixes.yml` patches and overrides, and the board definitions
+  `fixes/` patches and overrides (framework level and board level), and the board definitions
   copied into `boards/seeed/` — the Zephyr tree ships `xiao_nrf54l15`
   itself.
 - An edited file gets its timestamp once the last edit is in. Content
@@ -95,5 +95,5 @@ projects build, and it outlives the build that needed it.
   `builder/frameworks/zephyr_override.py`
 - `scripts/ci/framework_digest.py`,
   `.github/workflows/build-zephyr-examples.yml`
-- `zephyr/README.md`, `zephyr/fixes.yml`
+- `zephyr/README.md`, `zephyr/fixes/`, `zephyr/<family>/boards/seeed/<board>/fixes/`
 - `.agents/notes/implemented/2026-10-08-zephyr-family-board-roots.md`

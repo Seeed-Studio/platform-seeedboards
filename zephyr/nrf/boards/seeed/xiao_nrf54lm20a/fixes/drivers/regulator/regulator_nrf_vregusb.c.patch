@@ -1,3 +1,13 @@
+# XIAO nRF54LM20A Zephyr framework fix -- unified diff patch.
+# Target (inside the framework-zephyr package): drivers/regulator/regulator_nrf_vregusb.c
+# Validated against: Zephyr 4.4.0 (framework-zephyr 3.40400.260428)
+# Upstream: https://github.com/zephyrproject-rtos/zephyr/commit/f72c0cd1ee542d9f2ae5c9f96886a47f91ed4ac2
+# Reason: same fix as xiao_nrf54lm20b (VREGUSB keeps its state across a warm reset, so VBUS
+#   already present is never reported): the V2.0 board reuses the XIAO nRF54LM20B USB
+#   circuitry. The V1.0 board has no USB device controller and is unaffected by the patched
+#   file. The nRF Connect SDK ships the fix itself, so only the framework package needs it;
+#   the board builds and runs unpatched from the board root.
+# Exit condition: delete once the framework package is based on Zephyr 4.5.0 or later.
 diff --git a/drivers/regulator/regulator_nrf_vregusb.c b/drivers/regulator/regulator_nrf_vregusb.c
 index 2c7122e4609a9..053bf64328403 100644
 --- a/drivers/regulator/regulator_nrf_vregusb.c
