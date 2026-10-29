@@ -14,4 +14,46 @@ config ROM_START_OFFSET
 	default 0x8000 if BOOTLOADER_MCUBOOT
 	default 0
 
+# USB identity for board.c's USBD_DEVICE_DEFINE. Same values the TinyUF2
+# bootloader enumerates with and boards/seeed-xiao-stm32c5.json declares
+# as hwids, so the host sees a consistent identity across app and
+# bootloader.
+config XIAO_STM32C5_USB_VID
+	hex
+	default 0x2886
+
+config XIAO_STM32C5_USB_PID
+	hex
+	default 0x00C5
+
+# Board-owned USB bring-up (board.c): derive it instead of keying the C
+# code on USB_DEVICE_STACK_NEXT alone. Samples that own their whole USB
+# stack -- gs_usb builds, which create a second context on the same
+# zephyr_udc0 -- must keep the board context out entirely; USBD_GS_USB is
+# the existing conflict signal (the CONSOLE/UART_CONSOLE defaults above
+# key on it for the same reason). No prompt: purely derived, a gsusb
+# build turns it off with zero sample changes.
+config XIAO_STM32C5_USB_AUTOBRINGUP
+	bool
+	default y if USB_DEVICE_STACK_NEXT && !USBD_GS_USB
+
+# The board ships with a TinyUF2 bootloader that shows up as the XIAOC5BOOT
+# UF2 drive and is entered with a double-tap of the reset button. The
+# 1200-bps touch does without the button: a host opens the application's CDC
+# ACM port at 1200 baud, the application writes the bootloader's double-tap
+# magic into SRAM and resets (xiao_stm32c5_cdc_touch_dfu.c, board code like
+# the nRF54LM20 boards' trigger; each board carries its own, against its own
+# bootloader). The default follows the board's own USB bring-up, because the
+# trigger rides on the contexts board.c creates: a sample that owns its whole
+# USB stack (gs_usb) turns both off together. A sample that brings its own
+# CDC ACM device can set the trigger explicitly and gets it on that context.
+config CDC_TOUCH_DFU
+	bool "Enter the UF2 bootloader on a 1200-bps CDC touch"
+	# UART_LINE_CTRL only when a serial stack exists: samples that turn
+	# SERIAL off (power builds) have no CDC ACM port for the touch to ride
+	# on, and an unconditional select on its SERIAL dependency is a Kconfig
+	# warning -> error.
+	select UART_LINE_CTRL if SERIAL
+	default y if XIAO_STM32C5_USB_AUTOBRINGUP
+
 endif # BOARD_XIAO_STM32C5
