@@ -1,3 +1,15 @@
+# XIAO nRF54LM20B Zephyr framework fix -- unified diff patch.
+# Target (inside the framework-zephyr package): drivers/regulator/regulator_nrf_vregusb.c
+# Validated against: Zephyr 4.4.0 (framework-zephyr 3.40400.260428)
+# Upstream: https://github.com/zephyrproject-rtos/zephyr/commit/f72c0cd1ee542d9f2ae5c9f96886a47f91ed4ac2
+# Reason: VREGUSB keeps its state across a warm reset (sys_reboot, MCUboot after a swap, a
+#   debugger reset), so with the cable left attached no VBUS_DETECTED edge follows and the
+#   USBHS stack never learns that VBUS is valid: the device stays disabled until the cable
+#   is re-plugged. The driver now clears stale events before enabling its interrupt and
+#   reports VBUS that is already present at enable. The nRF Connect SDK ships the fix itself
+#   (its Zephyr 4.3.99 driver already reads the STATUS register), so only the framework
+#   package needs it; the board builds and runs unpatched from the board root.
+# Exit condition: delete once the framework package is based on Zephyr 4.5.0 or later.
 diff --git a/drivers/regulator/regulator_nrf_vregusb.c b/drivers/regulator/regulator_nrf_vregusb.c
 index 2c7122e4609a9..053bf64328403 100644
 --- a/drivers/regulator/regulator_nrf_vregusb.c
