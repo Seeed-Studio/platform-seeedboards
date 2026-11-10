@@ -57,6 +57,8 @@ struct gs_usb_channel_data {
 	struct k_sem rx_overflows;
 	uint32_t features;
 	uint32_t mode;
+	uint32_t nominal_kbps;
+	uint32_t data_kbps;
 	uint16_t ch;
 	bool started;
 	bool busoff;
@@ -392,6 +394,20 @@ static void gs_usb_bittiming_to_can_timing(const struct gs_usb_device_bittiming 
 		result->prescaler);
 };
 
+static uint32_t gs_usb_timing_kbps(const struct device *can_dev,
+				   const struct can_timing *timing)
+{
+	uint32_t rate = 0U;
+
+	if (can_get_core_clock(can_dev, &rate) != 0U || rate == 0U) {
+		return 0U;
+	}
+
+	/* bitrate = fclk / (prescaler * (1 + prop_seg + phase_seg1 + phase_seg2)) */
+	return rate / timing->prescaler /
+	       (1U + timing->prop_seg + timing->phase_seg1 + timing->phase_seg2) / 1000U;
+}
+
 static int gs_usb_request_bittiming(const struct device *dev, uint16_t ch,
 				    const struct net_buf *const buf)
 {
@@ -437,6 +453,8 @@ static int gs_usb_request_bittiming(const struct device *dev, uint16_t ch,
 		LOG_ERR("failed to set timing for channel %u (err %d)", ch, err);
 		return err;
 	}
+
+	channel->nominal_kbps = gs_usb_timing_kbps(channel->dev, &timing);
 
 	return 0;
 }
@@ -492,6 +510,8 @@ static int gs_usb_request_data_bittiming(const struct device *dev, uint16_t ch,
 		LOG_ERR("failed to set data phase timing for channel %u (err %d)", ch, err);
 		return err;
 	}
+
+	channel->data_kbps = gs_usb_timing_kbps(channel->dev, &timing_data);
 
 	return 0;
 #else /* CONFIG_CAN_FD_MODE */
@@ -576,6 +596,13 @@ static int gs_usb_request_mode(const struct device *dev, uint16_t ch,
 
 		channel->mode = flags;
 		channel->started = true;
+
+		if (data->ops.config != NULL) {
+			(void)data->ops.config(dev, channel->ch, channel->mode,
+					      channel->nominal_kbps,
+					      channel->data_kbps,
+					      data->user_data);
+		}
 		break;
 	default:
 		LOG_ERR("unsupported mode %d requested for channel %u channel",
@@ -1090,6 +1117,10 @@ static void gs_usb_can_rx_callback(const struct device *can_dev, struct can_fram
 	}
 #endif /* CONFIG_USBD_GS_USB_TIMESTAMP */
 
+	if (data->ops.frame != NULL) {
+		(void)data->ops.frame(data->dev, channel->ch, false, frame, data->user_data);
+	}
+
 	k_fifo_put(&data->rx_fifo, buf);
 }
 
@@ -1282,6 +1313,10 @@ static void gs_usb_tx_thread(void *p1, void *p2, void *p3)
 			}
 
 			memcpy(&frame.data, buf->data, can_dlc_to_bytes(frame.dlc));
+		}
+
+		if (data->ops.frame != NULL) {
+			(void)data->ops.frame(dev, channel->ch, true, &frame, data->user_data);
 		}
 
 		ep = gs_usb_get_bulk_in_ep_addr(config->c_data);

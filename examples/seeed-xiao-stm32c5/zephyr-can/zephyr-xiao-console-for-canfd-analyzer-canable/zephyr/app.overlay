@@ -1,0 +1,58 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Minimal gs_usb device node. With no explicit cannectivity-channel node,
+ * CANnectivity's main() auto-binds the CAN controller from the board's
+ * zephyr,canbus chosen node (= &fdcan2 here).
+ */
+
+/ {
+	gs_usb0: gs_usb0 {
+		compatible = "gs_usb";
+		label = "gs_usb";
+	};
+};
+
+/*
+ * SH8501A 0.95" 120x240 AMOLED (see src/sh8501a.h):
+ *   SPI3 SCK = PE2, MOSI/SDA = PB15, MISO unused.
+ *   CS  = PB0 (GPIO, active low)
+ *   DC  = PA3 (GPIO)
+ *   RES = PA2 (GPIO, active low)
+ *
+ * The generic seeed-xiao-stm32c5 board DTS assigns PB0 = SPI3_MISO and PA2/PA3 =
+ * ADC1 in2/in3; both are repurposed for the panel, so they must be released
+ * here. Panel is write-only -> drop the MISO pin from SPI3, and disable ADC1 so
+ * PA2/PA3 fall back to GPIO.
+ */
+
+&spi3 {
+	pinctrl-0 = <&spi3_sck_pe2 &spi3_mosi_pb15>;
+	pinctrl-names = "default";
+	/*
+	 * The reference Keil firmware does manual chip-select on PB0 and never
+	 * hands NSS to the SPI peripheral. Without this, the STM32 SPI driver
+	 * falls back to "Hard NSS" (LL_SPI_NSS_HARD_OUTPUT) because we pass a
+	 * NULL cs.gpio — and on STM32C5 that is the one behavioral difference
+	 * from the working reference. Force the Software-NSS path so the panel
+	 * gets the exact same frame timing as the Keil build.
+	 */
+	st,soft-nss;
+	status = "okay";
+};
+
+&adc1 {
+	status = "disabled";
+};
+
+/*
+ * Route the Zephyr console (printk) to USART1 on PA9(TX)/PA10(RX) so the
+ * LCD/SPI diagnostics are visible over a 115200 8N1 USB-UART. The board default
+ * points the console at the USB CDC-ACM port, which this firmware does NOT bring
+ * up (gs_usb owns the USB device stack); without this, printk goes nowhere.
+ */
+/ {
+	chosen {
+		zephyr,console = &usart1;
+	};
+};
