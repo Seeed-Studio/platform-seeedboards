@@ -207,10 +207,17 @@ zephyr_udc0: &usbhs {
 &i2c30 {
 	status = "okay";
 
-	lsm6ds3tr_c: lsm6ds3tr-c@6a {
-		compatible = "st,lsm6dsl";
+	/*
+	 * IMU BOM change: LSM6DS3TR-C -> LSM6DSV16X.
+	 * Same I2C address (0x6A, SDO/SA0 grounded), same INT1 wiring (P0.06).
+	 * WHO_AM_I 0x6A -> 0x70; ODR ladder differs (104/208 Hz not available).
+	 * The lsm6dsv16x binding names the interrupt pin int1-gpios (the old
+	 * lsm6dsl node used irq-gpios for the same pad).
+	 */
+	lsm6dsv16x: lsm6dsv16x@6a {
+		compatible = "st,lsm6dsv16x";
 		reg = <0x6a>;
-		irq-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
+		int1-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
 		status = "okay";
 	};
 };
