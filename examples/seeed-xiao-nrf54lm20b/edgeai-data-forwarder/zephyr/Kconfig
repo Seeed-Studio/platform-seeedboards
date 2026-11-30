@@ -42,11 +42,11 @@ config DATA_FWD_TRANSPORT_UART
 	default y
 	depends on SERIAL
 
-config DATA_FWD_SENSOR_LSM6DSL
-	bool "LSM6DS3TR-C (LSM6DSL-compatible) 6-axis IMU"
+config DATA_FWD_SENSOR_IMU
+	bool "XIAO nRF54LM20B onboard 6-axis IMU (LSM6DSV16X)"
 	default y
 	depends on SENSOR
-	depends on LSM6DSL
+	depends on LSM6DSV16X
 
 endif
 

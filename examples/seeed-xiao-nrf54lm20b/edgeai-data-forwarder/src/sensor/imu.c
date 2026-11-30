@@ -2,9 +2,9 @@
  * SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
  *
  * Data Forwarder sensor wrapper for the XIAO nRF54LM20B onboard
- * LSM6DS3TR-C. The device is exposed by Zephyr as the LSM6DSL-compatible
- * driver. Values are exported as signed 32-bit micro-units, which is the
- * official Data Forwarder integer protocol representation:
+ * LSM6DSV16X, exposed by the Zephyr st,lsm6dsv16x driver. Values are
+ * exported as signed 32-bit micro-units, which is the official Data
+ * Forwarder integer protocol representation:
  *   acceleration: micro m/s^2
  *   angular velocity: micro rad/s
  */
@@ -55,7 +55,10 @@ int data_fwd_sensor_init(void)
 {
 	struct sensor_value accel_fs;
 	struct sensor_value gyro_fs;
-	struct sensor_value odr = { .val1 = 104, .val2 = 0 };
+	/* 120 Hz is the nearest supported ODR at or above the 100 Hz report
+	 * rate (LSM6DSV16X ladder: 1.875/3.75/7.5/15/30/60/120/240/480/960).
+	 */
+	struct sensor_value odr = { .val1 = 120, .val2 = 0 };
 	int err;
 
 	/* Zephyr sensor attributes use SI units (m/s^2 and rad/s), not g/dps. */
