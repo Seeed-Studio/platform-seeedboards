@@ -329,7 +329,11 @@ class SeeedstudioPlatform(PlatformBase):
             board_module = import_module(f"platform_cfg.{architecture}_cfg")
             configure_tool = getattr(board_module, f"_add_{architecture}_default_debug_tools")
             return configure_tool(self, board)
-        except (ImportError, AttributeError) as e:
+        # KeyError: a foreign board that happens to match a routing substring
+        # reaches a family configurator whose manifest assumptions it breaks
+        # (e.g. an ESP board without an "upload" section) — pass it through
+        # too until the substring dispatch is replaced (see the family work).
+        except (ImportError, AttributeError, KeyError) as e:
             print(f"Error: in _add_dynamic_options {e} for board {board_name}")
             return board
 
