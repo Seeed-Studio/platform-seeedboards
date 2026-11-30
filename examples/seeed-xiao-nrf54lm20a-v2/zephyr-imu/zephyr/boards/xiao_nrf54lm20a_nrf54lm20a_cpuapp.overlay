@@ -1,0 +1,7 @@
+/* The IMU supply (PMIC LDO1) is enabled at boot by the board devicetree,
+ * but nPM13xx regulator init (91/92) runs after sensor init (90), so the
+ * IMU is deferred-init and probed from main() with the rail already stable.
+ */
+&lsm6dsv16x {
+	zephyr,deferred-init;
+};
