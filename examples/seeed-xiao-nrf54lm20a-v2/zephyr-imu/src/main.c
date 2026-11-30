@@ -38,13 +38,31 @@ static int set_sampling_freq(const struct device *dev)
 	return 0;
 }
 
+/* A plain "%d.%06d" with an absolute micro part drops the sign of values
+ * in (-1, 0): carry it when the integer part is zero.
+ */
+static void print_axis(const struct sensor_value *v)
+{
+	if (v->val1 < 0) {
+		/* "%d" already prints the minus sign. */
+		printk("%d.%06d", v->val1, v->val2 < 0 ? -v->val2 : v->val2);
+	} else if (v->val2 < 0) {
+		printk("-%d.%06d", v->val1, -v->val2);
+	} else {
+		printk("%d.%06d", v->val1, v->val2);
+	}
+}
+
 static void print_xyz(const char *label, const char *unit,
 		      const struct sensor_value *v)
 {
-	printk("%s x:%d.%06d y:%d.%06d z:%d.%06d %s\r\n", label,
-	       v[0].val1, v[0].val2 < 0 ? -v[0].val2 : v[0].val2,
-	       v[1].val1, v[1].val2 < 0 ? -v[1].val2 : v[1].val2,
-	       v[2].val1, v[2].val2 < 0 ? -v[2].val2 : v[2].val2, unit);
+	printk("%s x:", label);
+	print_axis(&v[0]);
+	printk(" y:");
+	print_axis(&v[1]);
+	printk(" z:");
+	print_axis(&v[2]);
+	printk(" %s\r\n", unit);
 }
 
 int main(void)
