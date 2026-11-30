@@ -296,36 +296,42 @@ class SeeedstudioPlatform(PlatformBase):
 
 
     def _add_dynamic_options(self, board):
-        global Architecture
+        # get_boards() also enumerates boards this platform does not own:
+        # PIO's upload-port autodetect queries every installed platform, and
+        # the base class attributes the project's boards/ to all of them
+        # (issue #132). Such boards pass through unchanged — never None.
+        # The family is matched per board into a local variable: the old
+        # module global made the result depend on enumeration order.
         board_name = board.id
+        architecture = ""
         if "esp32" in board_name:
-            Architecture = "esp"
+            architecture = "esp"
         if board_name == "seeed-xiao-ra4m1":
-            Architecture = "renesas"
+            architecture = "renesas"
 
         if board_name == "seeed-xiao-rp2040" or board_name == "seeed-xiao-rp2350":
-            Architecture = "rpi"
+            architecture = "rpi"
 
         if "nrf" in board_name:
-            Architecture = "nrf"
+            architecture = "nrf"
         if "samd" in board_name:
-            Architecture = "samd"
+            architecture = "samd"
         if "mg24" in board_name:
-            Architecture = "siliconlab"
+            architecture = "siliconlab"
         if "stm32" in board_name:
-            Architecture = "stm32"
+            architecture = "stm32"
 
-        if Architecture:
-            # Dynamically import the board config function
-            try:
-                board_module = import_module(f"platform_cfg.{Architecture}_cfg")
-                configure_tool = getattr(board_module, f"_add_{Architecture}_default_debug_tools")
-                return configure_tool(self, board)
-            except (ImportError, AttributeError) as e:
-                print(f"Error: in _add_dynamic_options {e} for board {board_name}")
-        else:
-            print("no config Architecture")
-            return
+        if not architecture:
+            return board
+
+        # Dynamically import the board config function
+        try:
+            board_module = import_module(f"platform_cfg.{architecture}_cfg")
+            configure_tool = getattr(board_module, f"_add_{architecture}_default_debug_tools")
+            return configure_tool(self, board)
+        except (ImportError, AttributeError) as e:
+            print(f"Error: in _add_dynamic_options {e} for board {board_name}")
+            return board
 
 
 
