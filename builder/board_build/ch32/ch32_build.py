@@ -42,6 +42,14 @@ platform = env.PioPlatform()
 board_config = env.BoardConfig()
 chip_name = str(board_config.get("build.mcu", "")).lower()
 
+# USB CDC on by default (board manifest build.usb_cdc, overridable from a
+# project via board_build.usb_cdc): gates the VID/PID descriptor patch and
+# the serial-port autodetect on UF2 upload -- with CDC off the core links
+# no USB code at all, there is no descriptor to patch and no port to find.
+usb_cdc = board_config.get("build.usb_cdc", True)
+if isinstance(usb_cdc, str):
+    usb_cdc = usb_cdc.strip().lower() in ("1", "yes", "true", "on")
+
 # Depending on whether we're using GCC8 or GCC12, the compiler executable's
 # names need to be adapted. Attempt proper detection by looking at the
 # package version.
@@ -197,7 +205,7 @@ else:
 
     usb_vid = str(board_config.get("build.usb_vid", ""))
     usb_pid = str(board_config.get("build.usb_pid", ""))
-    if usb_vid and usb_pid:
+    if usb_cdc and usb_vid and usb_pid:
         def _patch_usb_descriptor(target, source, env):  # pylint: disable=unused-argument
             _patch_usb_vid_pid(
                 env,
@@ -275,9 +283,6 @@ if upload_protocol == "uf2":
         # port to detect or touch: the user enters the bootloader by
         # holding K1 while plugging in, and the empty upload port makes
         # uf2upload.py skip straight to the drive.
-        usb_cdc = board_config.get("build.usb_cdc", True)
-        if isinstance(usb_cdc, str):
-            usb_cdc = usb_cdc.strip().lower() in ("1", "yes", "true", "on")
         if not usb_cdc:
             return
         env.AutodetectUploadPort()
