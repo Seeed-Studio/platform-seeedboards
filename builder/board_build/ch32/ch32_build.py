@@ -266,11 +266,20 @@ if upload_protocol == "uf2":
     tools_dir = join(platform.get_dir(), "builder", "tools")
     volume_label = uf2_config.get("volume_label", "XIAO035BOOT")
     env.Replace(
-        UPLOADCMD='"$PYTHONEXE" "%s" "$SOURCE" --label %s --port "${UPLOAD_PORT}"'
+        UPLOADCMD='"$PYTHONEXE" "%s" "$SOURCE" --label \"%s\" --port "${UPLOAD_PORT}"'
         % (join(tools_dir, "uf2upload.py"), volume_label),
     )
 
     def before_uf2_upload(target, source, env):  # pylint: disable=unused-argument
+        # Without the CDC stack (build.usb_cdc = false) there is no serial
+        # port to detect or touch: the user enters the bootloader by
+        # holding K1 while plugging in, and the empty upload port makes
+        # uf2upload.py skip straight to the drive.
+        usb_cdc = board_config.get("build.usb_cdc", True)
+        if isinstance(usb_cdc, str):
+            usb_cdc = usb_cdc.strip().lower() in ("1", "yes", "true", "on")
+        if not usb_cdc:
+            return
         env.AutodetectUploadPort()
         # The 1200-bps bootloader touch happens inside the uf2upload.py
         # subprocess, which detects and reports a port held open by a

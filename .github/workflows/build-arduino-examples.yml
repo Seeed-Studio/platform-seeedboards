@@ -14,6 +14,7 @@ on:
       - 'scripts/ci/_examples_build_lib.py'
       - 'scripts/ci/build_arduino_examples.py'
       - 'examples/arduino-*/**'
+      - 'examples/seeed-xiao-ch32x035/**'
   pull_request:
     paths:
       - '.github/workflows/build-arduino-examples.yml'
@@ -26,6 +27,7 @@ on:
       - 'scripts/ci/_examples_build_lib.py'
       - 'scripts/ci/build_arduino_examples.py'
       - 'examples/arduino-*/**'
+      - 'examples/seeed-xiao-ch32x035/**'
   workflow_dispatch:
 
 jobs:

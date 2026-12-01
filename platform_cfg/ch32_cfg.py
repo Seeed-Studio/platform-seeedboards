@@ -1,3 +1,5 @@
+import sys
+
 from platformio import util
 
 
@@ -28,11 +30,27 @@ def configure_ch32_default_packages(self, variables, targets):
     frameworks = variables.get("pioframework", [])
     sys_type = util.get_systype()
 
+    # The toolchain publishes per-OS repositories; a system type outside
+    # the map (e.g. linux_aarch64) has no build at all. Fail with a clear
+    # message instead of a KeyError deep in package setup.
+    if sys_type not in CH32_RISCV_TOOLCHAIN:
+        sys.stderr.write(
+            "Error: no CH32 RISC-V toolchain build for system type '%s' "
+            "(supported: %s).\n"
+            % (sys_type, ", ".join(sorted(CH32_RISCV_TOOLCHAIN)))
+        )
+        sys.exit(1)
+
     # GCC12 everywhere except macOS Intel (no build published); GCC8 there.
     gcc_branch = "#gcc12" if sys_type != "darwin_x86_64" else ""
     self.packages["toolchain-riscv"]["version"] = (
         CH32_RISCV_TOOLCHAIN[sys_type] + gcc_branch
     )
+    # The compiler is not optional for a CH32 build: nothing else (no
+    # framework package mapping, no upload/debug tool) references
+    # toolchain-riscv, so a clean environment would skip installing it
+    # and die at the first compile.
+    self.packages["toolchain-riscv"]["optional"] = False
 
     if not board:
         return
@@ -59,9 +77,15 @@ def configure_ch32_default_packages(self, variables, targets):
         self.packages["tool-minichlink"]["optional"] = False
         self.packages["tool-minichlink"]["version"] = CH32_MINICHLINK_TOOL[sys_type]
 
-    # Debugging wants the OpenOCD package even when uploading via UF2.
-    if "wch-link" in variables.get("debug_tool", ""):
+    # Debugging wants the OpenOCD (WCH-Link) or minichlink package even
+    # when uploading via UF2; neither is the upload protocol, so nothing
+    # else would install them.
+    debug_tool = variables.get("debug_tool", "")
+    if "wch-link" in debug_tool:
         self.packages["tool-openocd-riscv-wch"]["optional"] = False
+    if "minichlink" in debug_tool:
+        self.packages["tool-minichlink"]["optional"] = False
+        self.packages["tool-minichlink"]["version"] = CH32_MINICHLINK_TOOL[sys_type]
 
 
 def _add_ch32_default_debug_tools(self, board):
