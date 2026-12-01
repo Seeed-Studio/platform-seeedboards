@@ -22,6 +22,9 @@
 # Modified by Seeed Studio.
 
 import os
+import struct
+import subprocess
+import sys
 from os.path import join
 from typing import List
 
@@ -65,6 +68,76 @@ env.Replace(
 # Allow user to override via pre:script
 if env.get("PROGNAME", "program") == "program":
     env.Replace(PROGNAME="firmware")
+
+#
+# USB device descriptor VID/PID patch (post-link)
+#
+# The openwch core hardcodes the WCH defaults (0x1A86:0xFE0C) as plain
+# #defines in cores/arduino/usbfs_x035/usb_desc.h -- no #ifndef guard, so a
+# -D on the command line is silently redefined away -- and the core package
+# stays unmodified by policy. Boards that carry their own VID/PID
+# (build.usb_vid / build.usb_pid in the manifest) get it applied after
+# linking: read the core's MyDevDescr symbol address from the .elf and
+# rewrite the descriptor bytes in the .bin, before the UF2 conversion or a
+# probe upload picks the image up.
+def _patch_usb_vid_pid(env, bin_path, elf_path, vid, pid, image_base):
+    nm_tool = join(
+        platform.get_package_dir("toolchain-riscv") or "",
+        "bin",
+        "%s-nm" % compiler_triple,
+    )
+    result = subprocess.run(
+        [nm_tool, "--defined-only", elf_path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if result.returncode != 0:
+        sys.stderr.write("Error: %s failed: %s\n" % (nm_tool, result.stderr.strip()))
+        env.Exit(1)
+
+    sym_addr = None
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields) >= 3 and fields[-1] == "MyDevDescr":
+            sym_addr = int(fields[0], 16)
+            break
+    if sym_addr is None:
+        sys.stderr.write(
+            "Error: MyDevDescr not found in %s -- the openwch core layout "
+            "changed, the USB VID/PID patch needs a review.\n" % elf_path
+        )
+        env.Exit(1)
+
+    # objcopy -O binary maps the image base to file offset 0.
+    offset = sym_addr - image_base + 8  # idVendor/idProduct in the descriptor
+    with open(bin_path, "rb") as f:
+        image = bytearray(f.read())
+    # Validate we are really looking at a USB device descriptor
+    # (bLength 0x12, bDescriptorType 0x01) before touching anything.
+    if offset < 8 or offset + 4 > len(image) \
+            or image[offset - 8] != 0x12 or image[offset - 7] != 0x01:
+        sys.stderr.write(
+            "Error: MyDevDescr at 0x%08X does not look like a device "
+            "descriptor in %s (offset 0x%X) -- refusing to patch USB "
+            "VID:PID.\n" % (sym_addr, bin_path, offset)
+        )
+        env.Exit(1)
+
+    old_vid = image[offset] | (image[offset + 1] << 8)
+    old_pid = image[offset + 2] | (image[offset + 3] << 8)
+    new_vid = int(vid, 0)
+    new_pid = int(pid, 0)
+    if old_vid == new_vid and old_pid == new_pid:
+        return  # already patched (bin up to date, post action re-run)
+    image[offset:offset + 4] = struct.pack("<HH", new_vid, new_pid)
+    with open(bin_path, "wb") as f:
+        f.write(image)
+    print(
+        "USB device descriptor VID:PID patched: 0x%04X:0x%04X -> 0x%04X:0x%04X"
+        % (old_vid, old_pid, new_vid, new_pid)
+    )
+
 
 env.Append(
     BUILDERS=dict(
@@ -121,6 +194,26 @@ else:
         )
     target_bin = env.ElfToBin(join("$BUILD_DIR", "${PROGNAME}"), target_elf)
     env.Depends(target_bin, "checkprogsize")
+
+    usb_vid = str(board_config.get("build.usb_vid", ""))
+    usb_pid = str(board_config.get("build.usb_pid", ""))
+    if usb_vid and usb_pid:
+        def _patch_usb_descriptor(target, source, env):  # pylint: disable=unused-argument
+            _patch_usb_vid_pid(
+                env,
+                str(target[0]),
+                str(source[0]),
+                usb_vid,
+                usb_pid,
+                int(str(board_config.get("upload.offset_address", "0x4000")), 0),
+            )
+
+        env.AddPostAction(
+            target_bin,
+            env.VerboseAction(
+                _patch_usb_descriptor, "Patching USB VID:PID in $TARGET"
+            ),
+        )
 
 AlwaysBuild(env.Alias("nobuild", target_bin))
 target_buildprog_sources = [target_bin]
