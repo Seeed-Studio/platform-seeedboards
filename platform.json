@@ -312,7 +312,7 @@
       "type": "framework",
       "optional": true,
       "owner": "platformio",
-      "version": "https://github.com/Community-PIO-CH32V/arduino_core_ch32.git"
+      "version": "https://github.com/openwch/arduino_core_ch32.git#15899f6c6a43904024299a1094974b7450dae146"
     },
     "toolchain-riscv": {
       "type": "toolchain",
