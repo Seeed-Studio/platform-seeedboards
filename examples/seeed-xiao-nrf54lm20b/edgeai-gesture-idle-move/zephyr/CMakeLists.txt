@@ -11,6 +11,6 @@ target_compile_options(app PRIVATE "-include" "assert.h")
 
 target_sources(app PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/../src/main.c
-  ${CMAKE_CURRENT_SOURCE_DIR}/../src/imu_lsm6dsl.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../src/imu.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../src/nrf_edgeai_generated/nrf_edgeai_user_model.c
 )

@@ -647,8 +647,17 @@ def _preinstall_west_deps(framework_dir, platform_name_hint):
     default_remote = manifest.get("defaults", {}).get("remote", "")
 
     hal_modules_by_platform = {
-        "nordicnrf52": {"hal_nordic"},
-        "nordicnrf51": {"hal_nordic"},
+        # hal_nordic ships complete in the framework package, hal_st does
+        # not: the package carries only its Kconfig shim, and install-deps.py
+        # clones the real sources only for platforms listed in its
+        # PLATFORMS_WITH_EXTERNAL_HAL map. Our platform name is not there, so
+        # the STmemc/STdC-based drivers (lsm6dsv16x et al.) find no module on
+        # a fresh machine: ZEPHYR_HAL_ST_MODULE stays undefined, their Kconfig
+        # deps silently disable the symbol, and the link fails with undefined
+        # __device_dts_ord_<n>. Clone hal_st here, at the west.yml revision,
+        # for the same reason hal_nordic is pre-installed.
+        "nordicnrf52": {"hal_nordic", "hal_st"},
+        "nordicnrf51": {"hal_nordic", "hal_st"},
         "ststm32": {"hal_st", "hal_stm32"},
     }
     required_hal_modules = hal_modules_by_platform.get(platform_name_hint)

@@ -7,8 +7,10 @@
  * definition. V2.0 reuses the XIAO nRF54LM20B PCB with the nRF54LM20A SoC:
  * the on-board SAMD11 USB-UART debugger is removed and the nRF54 native USB
  * CDC ACM device replaces it as the console; the SPI NOR is the 128 Mbit
- * PY25Q128HA; and the flash layout matches the shipped MCUboot firmware-
- * loader scheme (identical to the XIAO nRF54LM20B).
+ * PY25Q128HA; the flash layout matches the shipped MCUboot firmware-
+ * loader scheme (identical to the XIAO nRF54LM20B); and the IMU is the
+ * LSM6DSV16X (V1.0: LSM6DS3TR-C, with a mixed-stock late batch -- see
+ * the lsm6dsv16x node in the common dtsi).
  *
  * V1.0 inputs are unchanged: the default revision is 1.0.0 and this overlay
  * is only applied for BOARD=xiao_nrf54lm20a@2.0.0/nrf54lm20a/cpuapp.
@@ -167,5 +169,26 @@
 			regulator-max-microvolt = <3300000>;
 			regulator-initial-mode = <NPM13XX_LDSW_MODE_LDO>;
 		};
+	};
+};
+
+/*
+ * V2.0 IMU BOM change: LSM6DS3TR-C -> LSM6DSV16X. The lsm6dsv16x node is
+ * defined (disabled) in the V1 common dtsi for the mixed-stock late V1.0
+ * boards; every V2.0 board carries the new part, so enable it and retire
+ * the V1 node. Same I2C address (0x6A), same INT1 wiring (P0.06);
+ * WHO_AM_I 0x6A -> 0x70.
+ */
+&lsm6ds3tr_c {
+	status = "disabled";
+};
+
+&lsm6dsv16x {
+	status = "okay";
+};
+
+/ {
+	aliases {
+		imu0 = &lsm6dsv16x;
 	};
 };

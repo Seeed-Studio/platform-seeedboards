@@ -1,4 +1,4 @@
-/* LSM6DS3TR-C adapter for the XIAO nRF54LM20B gesture collector. */
+/* LSM6DSV16X adapter for the XIAO nRF54LM20B gesture collector. */
 #include "imu.h"
 
 #include <errno.h>
@@ -39,7 +39,10 @@ status_t imu_init(const imu_config_t *config, generic_cb_t data_ready_cb)
 
 	sensor_g_to_ms2(config->accel_fs_g, &accel_fs);
 	sensor_degrees_to_rad(config->gyro_fs_dps, &gyro_fs);
-	frequency.val1 = config->data_rate_hz == 100 ? 104 : config->data_rate_hz;
+	/* 100 Hz is not on the LSM6DSV16X ODR ladder; request the nearest
+	 * supported value at or above it (120 Hz).
+	 */
+	frequency.val1 = config->data_rate_hz == 100 ? 120 : config->data_rate_hz;
 	frequency.val2 = 0;
 	ret = sensor_attr_set(imu_dev, SENSOR_CHAN_ACCEL_XYZ, SENSOR_ATTR_FULL_SCALE, &accel_fs);
 	if (ret != 0) return STATUS_HARDWARE_ERROR;
