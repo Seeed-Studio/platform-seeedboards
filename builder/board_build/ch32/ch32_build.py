@@ -273,28 +273,31 @@ upload_target = target_elf
 if upload_protocol == "uf2":
     tools_dir = join(platform.get_dir(), "builder", "tools")
     volume_label = uf2_config.get("volume_label", "XIAO035BOOT")
-    env.Replace(
-        UPLOADCMD='"$PYTHONEXE" "%s" "$SOURCE" --label \"%s\" --port "${UPLOAD_PORT}"'
-        % (join(tools_dir, "uf2upload.py"), volume_label),
+    # The app CDC identity for uf2upload.py's strict port resolution: the
+    # same VID:PID the descriptor patch writes into the binary, so the
+    # 1200-bps touch can only ever reach this board.
+    hwids = board_config.get("build.hwids", [])
+    touch_vid = usb_vid or (hwids[0][0] if hwids else "")
+    touch_pid = usb_pid or (hwids[0][1] if hwids else "")
+    upload_cmd = (
+        '"$PYTHONEXE" "%s" "$SOURCE" --label \"%s\" --port "${UPLOAD_PORT}"'
+        % (join(tools_dir, "uf2upload.py"), volume_label)
     )
+    if touch_vid and touch_pid:
+        upload_cmd += " --vid %s --pid %s" % (touch_vid, touch_pid)
+    env.Replace(UPLOADCMD=upload_cmd)
 
-    def before_uf2_upload(target, source, env):  # pylint: disable=unused-argument
-        # Without the CDC stack (build.usb_cdc = false) there is no serial
-        # port to detect or touch: the user enters the bootloader by
-        # holding K1 while plugging in, and the empty upload port makes
-        # uf2upload.py skip straight to the drive.
-        if not usb_cdc:
-            return
-        env.AutodetectUploadPort()
-        # The 1200-bps bootloader touch happens inside the uf2upload.py
-        # subprocess, which detects and reports a port held open by a
-        # serial monitor. Touching here too would use PlatformIO's
-        # TouchSerialPort, which silently swallows open errors, turning
-        # a busy port into a misleading "UF2 drive not found" timeout.
+    # No env.AutodetectUploadPort() and no pre-action here: PlatformIO's
+    # generic finder can return a port that is not this board (observed
+    # handing an unrelated USB adapter to the touch with the board
+    # absent). uf2upload.py resolves the port itself, strictly by the
+    # manifest VID:PID (same scheme as the nRF54 uploader), and with no
+    # matching board CDC attached - or with the CDC stack off
+    # (build.usb_cdc = false, manual bootloader entry) - it touches
+    # nothing and just waits for the UF2 drive.
 
     upload_target = target_uf2
     upload_actions = [
-        env.VerboseAction(before_uf2_upload, "Looking for upload port..."),
         env.VerboseAction("$UPLOADCMD", "Uploading via UF2"),
     ]
 
