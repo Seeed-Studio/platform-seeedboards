@@ -64,6 +64,8 @@ class SeeedstudioPlatform(PlatformBase):
 
         if "esp32" in board_name:
             Architecture = "esp"
+        if "ch32" in board_name:
+            Architecture = "ch32"
         if board_name == "seeed-xiao-ra4m1":
             Architecture = "renesas"
         if board_name == "seeed-xiao-rp2040" or board_name == "seeed-xiao-rp2350":
@@ -306,6 +308,8 @@ class SeeedstudioPlatform(PlatformBase):
         architecture = ""
         if "esp32" in board_name:
             architecture = "esp"
+        if "ch32" in board_name:
+            architecture = "ch32"
         if board_name == "seeed-xiao-ra4m1":
             architecture = "renesas"
 
