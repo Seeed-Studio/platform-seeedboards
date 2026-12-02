@@ -6,6 +6,13 @@ Detects the UF2 mass storage device, optionally triggers bootloader mode
 via serial 1200-baud touch (for boards with USB CDC support), and writes
 the .uf2 firmware file to the virtual FAT drive.
 
+The touch port is resolved strictly by the board's VID:PID: an explicit
+--port wins, and with no board CDC matching --vid/--pid attached, no port
+is touched at all (PlatformIO's generic autodetect has been observed to
+hand back an unrelated COM port when the board is absent). The loader
+side of a UF2 board has no CDC port - it IS the drive - so "looking for
+the bootloader" always means waiting for the volume to appear.
+
 Supports: Linux, Windows, macOS
 """
 
@@ -327,6 +334,44 @@ def trigger_bootloader(port):
 
 
 # ---------------------------------------------------------------------------
+# Board CDC resolution (VID:PID-strict)
+# ---------------------------------------------------------------------------
+
+def _format_vidpid(vid, pid):
+    """Normalized "VVVV:PPPP" form of a VID/PID pair, or None if unusable.
+
+    Accepts the spellings a board manifest carries ("0x2886" or "2886");
+    returns None on a missing or malformed half so callers can treat the
+    pair as "not configured" instead of crashing the upload.
+    """
+    try:
+        return "%04X:%04X" % (int(str(vid), 16), int(str(pid), 16))
+    except (TypeError, ValueError):
+        return None
+
+
+def find_port_by_vidpid(vid, pid):
+    """The serial port of the board whose CDC matches vid:pid, or None.
+
+    Enumeration only: listing never opens a port. Nothing here falls back
+    to "some serial port" - the 1200-bps touch must never land on an
+    unrelated USB adapter (the same app/loader VID:PID matching rule the
+    nRF54 uploader enforces).
+    """
+    vidpid = _format_vidpid(vid, pid)
+    if vidpid is None:
+        return None
+    from serial.tools import list_ports
+
+    for info in list_ports.comports():
+        if info.vid is None or info.pid is None:
+            continue
+        if "%04X:%04X" % (info.vid, info.pid) == vidpid:
+            return info.device
+    return None
+
+
+# ---------------------------------------------------------------------------
 # UF2 file copy
 # ---------------------------------------------------------------------------
 
@@ -399,13 +444,19 @@ def write_uf2_cmd(uf2_path, drive_path):
 # Main upload flow
 # ---------------------------------------------------------------------------
 
-def upload_uf2(uf2_path, serial_port=None, timeout=UF2_DRIVE_TIMEOUT):
+def upload_uf2(uf2_path, serial_port=None, timeout=UF2_DRIVE_TIMEOUT,
+               board_vid=None, board_pid=None):
     """Complete UF2 upload flow.
 
     Args:
         uf2_path: path to .uf2 firmware file
-        serial_port: optional serial port for bootloader trigger
+        serial_port: optional serial port for bootloader trigger (explicit
+            user/IDE choice; overrides VID:PID resolution)
         timeout: seconds to wait for UF2 drive
+        board_vid/board_pid: the board's CDC identity from the manifest.
+            The touch port is resolved strictly against it; when no
+            matching device is attached, no port is touched and the flow
+            just waits for the drive (manual bootloader entry).
 
     Returns:
         True on success, False on failure
@@ -423,34 +474,46 @@ def upload_uf2(uf2_path, serial_port=None, timeout=UF2_DRIVE_TIMEOUT):
     if drive:
         print(f"  Found UF2 drive: {drive}")
     else:
-        # Step 2: Try serial trigger
+        # Step 2: resolve the board CDC to touch, strictly by VID:PID.
         if serial_port:
-            print(f"  Triggering bootloader via {serial_port}...")
-            _, reason = trigger_bootloader(serial_port)
+            port = serial_port
+            print(f"  Upload port: {port}")
+        else:
+            port = find_port_by_vidpid(board_vid, board_pid)
+            vidpid = _format_vidpid(board_vid, board_pid)
+            if port:
+                print(f"  Board CDC found: {port} (VID:PID {vidpid})")
+            else:
+                if vidpid:
+                    print(f"  No board CDC with VID:PID {vidpid} found - "
+                          f"not touching any other serial port.")
+                else:
+                    print("  No board VID:PID configured - not touching "
+                          "any serial port.")
+                print("  Connect the board, or put it in bootloader mode "
+                      "manually.")
+        if port:
+            print(f"  Triggering bootloader via {port}...")
+            _, reason = trigger_bootloader(port)
             if reason == "busy":
-                print(f"Error: {serial_port} is still held by another program.")
+                print(f"Error: {port} is still held by another program.")
                 print("  Close the serial monitor/terminal using it and retry,")
-                print("  or double-tap RESET to enter bootloader mode.")
+                print("  or put it in bootloader mode manually.")
                 return False
             if reason == "denied":
                 # Reason and remedy were printed by trigger_bootloader;
                 # waiting cannot fix a permissions problem.
                 return False
-        else:
-            print("  Attempting serial bootloader trigger...")
-            for candidate in _detect_serial_ports():
-                trigger_bootloader(candidate)
 
         # Step 3: Wait for drive
-        print(f"  Waiting for UF2 drive (double-tap RESET if needed, "
-              f"timeout {timeout}s)...", end="")
+        print(f"  Waiting for UF2 drive (put it in bootloader mode manually "
+              f"if needed, timeout {timeout}s)...", end="")
         sys.stdout.flush()
 
         drive = wait_for_uf2_drive(timeout)
         if not drive:
             print("\nError: UF2 drive not found.")
-            print(f"  Please double-tap the RESET button on your board "
-                  f"to enter bootloader mode.")
+            print("  Please put the board in bootloader mode manually.")
             print(f"  The drive should appear as '{UF2_VOLUME_LABEL}'.")
             return False
         print(f"\n  Found UF2 drive: {drive}")
@@ -478,32 +541,6 @@ def upload_uf2(uf2_path, serial_port=None, timeout=UF2_DRIVE_TIMEOUT):
     return False
 
 
-def _detect_serial_ports():
-    """Auto-detect available serial ports."""
-    ports = []
-    try:
-        import serial.tools.list_ports
-        for info in serial.tools.list_ports.comports():
-            ports.append(info.device)
-    except Exception:
-        if platform.system() == "Linux":
-            for p in ["/dev/ttyACM0", "/dev/ttyACM1",
-                      "/dev/ttyUSB0", "/dev/ttyUSB1"]:
-                if os.path.exists(p):
-                    ports.append(p)
-        elif platform.system() == "Windows":
-            for i in range(256):
-                candidate = f"COM{i}"
-                try:
-                    import serial
-                    s = serial.Serial(candidate)
-                    s.close()
-                    ports.append(candidate)
-                except Exception:
-                    pass
-    return ports
-
-
 def main():
     # Progress messages (busy-port notices, drive-wait dots) must appear
     # while the platform pipes our output: stdout is block-buffered when
@@ -520,7 +557,15 @@ def main():
     )
     parser.add_argument(
         "-p", "--port", default=None,
-        help="Serial port for bootloader trigger"
+        help="Serial port for bootloader trigger (overrides VID:PID lookup)"
+    )
+    parser.add_argument(
+        "--vid", default=None,
+        help="Board USB vendor ID (e.g. 0x2886) for the strict CDC lookup"
+    )
+    parser.add_argument(
+        "--pid", default=None,
+        help="Board USB product ID (e.g. 0x8035) for the strict CDC lookup"
     )
     parser.add_argument(
         "--label", default=None,
@@ -545,12 +590,20 @@ def main():
             print(f"Triggering bootloader via {args.port}...")
             trigger_bootloader(args.port)
         else:
-            for port in _detect_serial_ports():
-                print(f"Trying {port}...")
+            port = find_port_by_vidpid(args.vid, args.pid)
+            vidpid = _format_vidpid(args.vid, args.pid)
+            if port:
+                print(f"Board CDC found: {port} (VID:PID {vidpid})")
+                print(f"Triggering bootloader via {port}...")
                 trigger_bootloader(port)
+            else:
+                hint = (f"with VID:PID {vidpid} " if vidpid else "")
+                print(f"No board CDC {hint}found - not touching any port.")
+                sys.exit(1)
         return
 
-    success = upload_uf2(args.uf2_file, args.port or None, args.timeout)
+    success = upload_uf2(args.uf2_file, args.port or None, args.timeout,
+                         args.vid, args.pid)
     sys.exit(0 if success else 1)
 
 
