@@ -9,6 +9,7 @@ This repository is the source of the Seeed Studio PlatformIO platform. The Git r
 - Before modifying board metadata, `platform.json`, `platform.py`, `platform_cfg/`, `builder/`, `zephyr/`, examples, or CI build scripts, read and follow [platformio-development](.agents/skills/platformio-development/SKILL.md).
 - Read-only investigation, design discussion, documentation-only work, and code review do not require the fork-validation inputs from that skill unless they also change PlatformIO behavior.
 - Read the relevant note in [`.agents/notes/`](.agents/notes/README.md) before changing board/profile ownership, Zephyr architecture, package-cache behavior, or compatibility fixes.
+- Before adding or changing a test, read and follow [tests/CLAUDE.md](tests/CLAUDE.md): a test is the exception, not the norm.
 
 ## Branch and release model
 
