@@ -28,6 +28,8 @@
  * with nobody listening the flag stays 0 and boot-time prints keep
  * being dropped instantly, exactly as before.
  */
+#if defined(CH32X035) && defined(CH32X035_USB_CDC)
+
 #include <stdint.h>
 
 #include "ch32x035.h"
@@ -61,3 +63,5 @@ void __wrap_UART2_USB_Init(void)
     if (USBFS_DevEnumStatus)
         USBFS_LineOpen = 1;
 }
+
+#endif /* CH32X035 && CH32X035_USB_CDC */

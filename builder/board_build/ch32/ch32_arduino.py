@@ -22,9 +22,9 @@
 Arduino (openwch CH32 core) framework support for the XIAO CH32X035.
 
 Runs from inside BuildProgram() (builder/frameworks/arduino.py routes here
-for "ch32" boards): sets the board support package, the default USB CDC /
-TinyUF2 touch and the UF2 app linker script, then forwards to the core's
-own build script.
+for "ch32" boards): sets the board support package and its defaults (USB
+CDC with the TinyUF2 touch, the RESET-key reset), the UF2 app linker
+script, then forwards to the core's own build script.
 
 USB note: the openwch core carries two CDC stacks. The Adafruit TinyUSB
 port only builds for the CH32V series (and WSerial.h rejects
@@ -64,19 +64,35 @@ if not isfile(build_script):
         "Error: Missing PlatformIO build script %s!\n" % build_script)
     env.Exit(1)
 
-# Board support package: XIAO pin aliases, the 1200-bps bootloader touch
-# (wraps the core's UART2_USB_Init CDC hook) and the UF2 app linker script
-# (flash base 0x4000, above the 16K TinyUF2 bootloader).
+# Board support package: XIAO pin aliases, the RESET-key reset, the
+# 1200-bps bootloader touch (wraps the core's UART2_USB_Init CDC hook) and
+# the UF2 app linker script (flash base 0x4000, above the 16K TinyUF2
+# bootloader).
 BSP_DIR = join(platform.get_dir(), "bsp", "seeed-xiao-ch32x035")
+
+
+def _flag(key, default):
+    # A board manifest carries real booleans; a project override such as
+    # board_build.usb_cdc = false arrives as text.
+    value = board.get(key, default)
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "yes", "true", "on")
+    return bool(value)
+
 
 # USB CDC on by default: Serial is the core's USBSerial and the 1200-bps
 # touch jumps into the bootloader, both with zero user configuration.
 # Sketches that must not carry USB code at all (low-power demos) turn it
 # off with board_build.usb_cdc = false -- the define, the core's CDC
 # stack and the touch wrapper all disappear from the firmware.
-usb_cdc = board.get("build.usb_cdc", True)
-if isinstance(usb_cdc, str):
-    usb_cdc = usb_cdc.strip().lower() in ("1", "yes", "true", "on")
+usb_cdc = _flag("build.usb_cdc", True)
+
+# The X035 has no NRST pin: K1 (build.user_btn) is a plain GPIO. A board
+# that opts in (build.user_btn_reset) resets from the key out of the box:
+# a tap restarts the sketch, a hold of 2 s reboots into the bootloader.
+# board_build.user_btn_reset = false passes the core's own opt-out
+# (NO_USER_BTN_RESET) and leaves the key to the sketch.
+btn_reset = _flag("build.user_btn_reset", False)
 
 # Apps live above the bootloader: default the linker script to the UF2
 # base (matches upload.offset_address). A project can still point
@@ -94,6 +110,18 @@ if usb_cdc:
     # Must be set before the core build script runs: it gates the core's
     # own usbfs_x035 CDC stack (and WSerial.h maps Serial to SerialUSB).
     env.Append(CPPDEFINES=["CH32X035_USB_CDC"])
+# The macros are the core's own (cores/arduino/ch32/user_btn_reset.c,
+# openwch/arduino_core_ch32#314; the BSP carries a copy until the pinned
+# core ships it). USER_BTN goes in by name: the pin number belongs to the
+# variant (PB12 is 18 in the stock CH32X035G8U one), and the variant's
+# #ifndef lets it through.
+env.Append(
+    CPPDEFINES=(
+        ["USER_BTN_RESET", ("USER_BTN", board.get("build.user_btn", "PNUM_NOT_DEFINED"))]
+        if btn_reset
+        else ["NO_USER_BTN_RESET"]
+    )
+)
 
 # Keep the LDSCRIPT_PATH the board/project configured. The openwch core
 # build script Append()s its default Link.ld onto LDSCRIPT_PATH, which
@@ -114,11 +142,13 @@ if usb_cdc:
     # time -- --wrap is the only clean hook that leaves the core
     # untouched. See bsp/seeed-xiao-ch32x035/ch32_tinyuf2_touch.c.
     env.Append(LINKFLAGS=["-Wl,--wrap=UART2_USB_Init"])
-    env.BuildSources(
-        join("$BUILD_DIR", "BspCh32X035"),
-        BSP_DIR,
-        src_filter="+<ch32_tinyuf2_touch.c>",
-    )
+
+# The BSP sources, compiled after the core script (they include core
+# headers). Each file gates itself on the same macro as the core code it
+# hooks, so the manifest switches above are the only wiring: with CDC off
+# the touch object is empty, with the key left to the sketch the reset
+# object is empty and the core's weak pre_init() and tick hook stay.
+env.BuildSources(join("$BUILD_DIR", "BspCh32X035"), BSP_DIR)
 
 # For all Arduino cores: define the sysclock macro pair. The core reads
 # build.clock_source / build.f_cpu from the board manifest and validates

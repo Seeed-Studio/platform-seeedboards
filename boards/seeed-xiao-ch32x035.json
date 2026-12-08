@@ -23,7 +23,9 @@
         "spl_series": "ch32x035",
         "usb_cdc": true,
         "usb_pid": "0x8035",
-        "usb_vid": "0x2886"
+        "usb_vid": "0x2886",
+        "user_btn": "PB12",
+        "user_btn_reset": true
     },
     "debug": {
         "onboard_tools": [

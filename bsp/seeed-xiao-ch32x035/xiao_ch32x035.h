@@ -77,10 +77,14 @@ static inline uint32_t xiao_bat_mv(uint32_t raw, uint32_t full_scale)
 
 /* K1 "reset" button: GND <-> K1 <-> RESET net -> R19 0R -> PB12
  * (R11 10K pullup + C5 100nF hardware debounce). G8U6 has no hardware
- * reset pin (verified against the errata 2026-11-18): pressing K1 = EXTI
- * falling edge -> NVIC_SystemReset soft reset, after a ~20ms software
- * debounce. In the bootloader, K1 held at power-up also writes the
- * double-tap magic (manual entry into the UF2 upload window). */
+ * reset pin (verified against the errata 2026-11-18), so the board
+ * resets from this key by default (board manifest build.user_btn_reset,
+ * user_btn_reset.c in this directory): a tap restarts the sketch on
+ * release, a hold of 2 s reboots into the bootloader with the key still
+ * down. board_build.user_btn_reset = false hands the key to the sketch;
+ * the software-reset sample then arms EXTI and debounces it with the
+ * three macros below. In the bootloader, K1 held at power-up also writes
+ * the double-tap magic (manual entry into the UF2 upload window). */
 #define K1_SOFT_RST     PB12
 #define K1_PRESSED      LOW
 #define K1_DEBOUNCE_MS  20
