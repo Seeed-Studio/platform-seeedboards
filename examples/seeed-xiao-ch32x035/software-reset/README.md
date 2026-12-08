@@ -1,9 +1,13 @@
 # K1 software reset
 
 The XIAO CH32X035 has no hardware reset pin: the K1 key (silkscreen
-"RST") sits on PB12 and firmware must turn a press into a reset. This
-sample arms EXTI12 on the falling edge, debounces the level in the loop
-and calls `NVIC_SystemReset()`.
+"RST") sits on PB12 and firmware has to turn a press into a reset. The
+platform does that out of the box - a tap restarts the sketch, a 2 s hold
+reboots into the bootloader - so a sketch that wants the key for itself
+turns the board default off first (`board_build.user_btn_reset = false`,
+as this sample's `platformio.ini` does). The sample then shows the
+mechanism from the sketch side: it arms EXTI12 on the falling edge,
+debounces the level in the loop and calls `NVIC_SystemReset()`.
 
 The reset fires on key **release**, not press: the TinyUF2 bootloader
 samples PB12 right after boot and enters DFU while the key is still held.

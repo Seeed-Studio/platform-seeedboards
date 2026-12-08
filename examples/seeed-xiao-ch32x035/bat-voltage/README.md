@@ -47,7 +47,8 @@ pio device monitor -d <adapter port>   # 115200, the USB-serial adapter
 
 With USB CDC off there is no 1200-bps touch, so `pio run -t upload`
 cannot auto-enter the bootloader: put the board into the `XIAO035BOOT`
-mode manually (hold K1 while plugging USB) and drop
+mode manually (hold K1 for 2 s while the sketch runs, or hold K1 while
+plugging USB) and drop
 `.pio/build/seeed-xiao-ch32x035/firmware.uf2` onto it, or flash with
 WCH-LinkE. To go back to a CDC-enabled build, remove the
 `board_build.usb_cdc = false` line and rebuild.
