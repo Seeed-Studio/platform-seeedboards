@@ -60,4 +60,18 @@ config CDC_ACM_SERIAL_PRODUCT_STRING
 	string
 	default "XIAO_NRF54LM20B"
 
+# The nRF54L USBHS UDC driver cannot touch the controller until VBUS is
+# valid: udc_enable() waits for the VBUS-ready event, and with the upstream
+# default of 0 it waits forever. The serial backend sourced above enables the
+# device from a SYS_INIT at APPLICATION level, so a battery-only power-up
+# parked the main thread there and main() was never reached (plugging VBUS
+# released it, no reset needed). Bound the wait so the board boots on VBAT
+# alone; xiao_dfu_reset then completes the enable once VBUS arrives. VBUS
+# detection only starts in usbd_init(), right before usbd_enable(), so this
+# also bounds the normal with-VBUS boot: keep it well above the VREGUSB
+# detection time.
+config UDC_DWC2_USBHS_VBUS_READY_TIMEOUT
+	int
+	default 200 if UDC_DWC2
+
 endif # BOARD_XIAO_NRF54LM20B_NRF54LM20B_CPUAPP

@@ -14,3 +14,7 @@ config XIAO_DFU_RESET
 	  nRF54LM20A V2). A 1200-bps line-coding request records the
 	  boot-loader mode in retained GPREGRET memory and cold-reboots into
 	  the MCUboot firmware loader.
+
+	  Also enables the USB device once VBUS arrives when the serial
+	  backend's boot-time enable timed out on a battery-only boot, so
+	  the console comes up without a reset.
