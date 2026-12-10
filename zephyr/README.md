@@ -28,9 +28,13 @@ root the wiki tells nRF Connect users to add under **Board Roots**, so it may
 only contain boards whose SoC and drivers exist unpatched in the target SDK —
 a board referencing a SoC missing from the SDK (e.g. `xiao_stm32c5`'s
 `stm32c5a3xx` in NCS) breaks the extension's SoC cache for every board.
-Boards that depend on `fixes.yml` fixes belong in their own family root
-(`zephyr/stm32`); they reach the framework package only through the builder's
-copy step, never through a board-root scan.
+Boards that depend on `fixes.yml` fixes to work in the target SDK belong in
+their own family root (`zephyr/stm32`); they reach the framework package only
+through the builder's copy step, never through a board-root scan. A fix may
+still be registered for a `zephyr/nrf` board when the SDK already behaves that
+way and only the framework package lacks it (the nRF54LM20 VREGUSB
+warm-reboot patch): such a board builds and runs unpatched from the board
+root.
 
 `<board>` = the Zephyr board name (the directory name under
 `zephyr/<family>/boards/seeed/<same name>/`, equal to the `board.yml` `board.name`),

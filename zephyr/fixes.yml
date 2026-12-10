@@ -36,6 +36,41 @@
 # =============================================================================
 
 boards:
+  xiao_nrf54lm20b:
+    fixes:
+      - id: vregusb-warm-reboot
+        type: patch
+        path: 0001-regulator-nrf-vregusb-fix-usb-after-warm-reboot.patch
+        target: drivers/regulator/regulator_nrf_vregusb.c
+        applies_to: ["4.4.0"]
+        upstream: "https://github.com/zephyrproject-rtos/zephyr/commit/f72c0cd1ee542d9f2ae5c9f96886a47f91ed4ac2"
+        reason: >
+          Upstream fix that landed after 4.4.0 (in 4.5.0): VREGUSB keeps its
+          state across a warm reset (sys_reboot, MCUboot after a swap, a
+          debugger reset), so with the cable left attached no VBUS_DETECTED
+          edge follows and the USBHS stack never learns that VBUS is valid:
+          the device stays disabled until the cable is re-plugged. The driver
+          now clears stale events before enabling its interrupt and reports
+          VBUS that is already present at enable. The nRF Connect SDK ships
+          the fix itself (its Zephyr 4.3.99 driver already reads the STATUS
+          register), so only the framework package needs it; the same patch
+          is registered for xiao_nrf54lm20a because the V2.0 board carries
+          the same controller.
+
+  xiao_nrf54lm20a:
+    fixes:
+      - id: vregusb-warm-reboot
+        type: patch
+        path: 0001-regulator-nrf-vregusb-fix-usb-after-warm-reboot.patch
+        target: drivers/regulator/regulator_nrf_vregusb.c
+        applies_to: ["4.4.0"]
+        upstream: "https://github.com/zephyrproject-rtos/zephyr/commit/f72c0cd1ee542d9f2ae5c9f96886a47f91ed4ac2"
+        reason: >
+          Same fix as xiao_nrf54lm20b (VREGUSB keeps its state across a warm
+          reset, so VBUS already present is never reported); the V2.0 board
+          reuses the XIAO nRF54LM20B USB circuitry. The V1.0 board has no
+          USB device controller and is unaffected by the patched file.
+
   xiao_stm32c5:
     fixes:
       - id: adc-pcsel
