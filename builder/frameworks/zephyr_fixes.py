@@ -7,15 +7,18 @@ package, dispatching each to the right executor (zephyr_patch.apply_patch for
 patches, zephyr_override.apply_override for overrides). Two-level gating keeps
 fixes from leaking across boards or framework versions:
 
-  1) board/package gating — only the boards[<board.name>] section is taken;
+  1) board gating  — only the boards[<board.name>] section is taken;
      a board absent from fixes.yml simply has no fixes applied.
-  2) version gating       — only fixes whose applies_to matches the current
+  2) version gating — only fixes whose applies_to matches the current
      Zephyr version (resolved by _get_framework_version()) are applied.
 
-This is the only module that reads the manifest; the executors are pure.
+The package is shared with the user's other Zephyr platforms, so every fix
+is written through the caller's FrameworkLease and is gone when the build
+process ends. This is the only module that reads the manifest; the executors
+know nothing about boards or versions.
 
 Interface:
-    apply_all(platform_dir, framework_dir, zephyr_board, version)
+    apply_all(platform_dir, framework_dir, zephyr_board, version, lease)
 """
 
 import os
@@ -43,11 +46,12 @@ PATCHES_SUBDIR = "patches"
 OVERRIDES_SUBDIR = "overrides"
 
 
-def apply_all(platform_dir, framework_dir, zephyr_board, version):
+def apply_all(platform_dir, framework_dir, zephyr_board, version, lease):
     """Apply all fixes from zephyr/fixes.yml matching (zephyr_board, version).
 
     zephyr_board: board.name (e.g. "xiao_stm32c5"). Absent from fixes.yml => no-op.
     version: Zephyr version string (e.g. "4.4.0", from _get_framework_version()).
+    lease: FrameworkLease the executors write through.
     """
     fixes_yml = join(platform_dir, "zephyr", FIXES_YML)
     if not os.path.isfile(fixes_yml):
@@ -68,10 +72,10 @@ def apply_all(platform_dir, framework_dir, zephyr_board, version):
           % (len(fixes), zephyr_board, version))
 
     for fix in fixes:
-        _apply_one_fix(platform_dir, framework_dir, zephyr_board, fix, version)
+        _apply_one_fix(platform_dir, framework_dir, zephyr_board, fix, version, lease)
 
 
-def _apply_one_fix(platform_dir, framework_dir, zephyr_board, fix, version):
+def _apply_one_fix(platform_dir, framework_dir, zephyr_board, fix, version, lease):
     fix_id = fix.get("id", "<no-id>")
     fix_type = fix.get("type")
     applies_to = fix.get("applies_to") or []
@@ -84,14 +88,14 @@ def _apply_one_fix(platform_dir, framework_dir, zephyr_board, fix, version):
         src = join(platform_dir, "zephyr", PATCHES_SUBDIR, zephyr_board, fix.get("path", ""))
         if not os.path.isfile(src):
             raise RuntimeError("patch source not found for fix '%s': %s" % (fix_id, src))
-        zephyr_patch.apply_patch(src, framework_dir, fix.get("target"))
+        zephyr_patch.apply_patch(src, framework_dir, lease, fix.get("target"))
 
     elif fix_type == "override":
         src = join(platform_dir, "zephyr", OVERRIDES_SUBDIR, zephyr_board, fix.get("path", ""))
         if not os.path.isfile(src):
             raise RuntimeError("override source not found for fix '%s': %s" % (fix_id, src))
         zephyr_override.apply_override(
-            src, framework_dir, fix.get("target"), fix.get("baseline_sha")
+            src, framework_dir, fix.get("target"), lease, fix.get("baseline_sha")
         )
 
     else:

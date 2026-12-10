@@ -2,20 +2,21 @@
 """
 Zephyr framework patch applier (executor A).
 
-Pure executor: applies one unified-diff patch to the framework-zephyr package.
-Reads no manifest, knows nothing about board/version, does no directory scan —
-it only receives "which patch, to which framework root". Idempotent: a hunk
-already present is skipped.
+Pure executor: applies one unified-diff patch to files under the framework
+root. Reads no manifest, knows nothing about board/version, does no directory
+scan — it only receives "which patch, to which framework root". Idempotent: a
+hunk already present is skipped. Writes through the caller's FrameworkLease,
+so the edit is undone when the build process ends.
 
 Dispatched by builder/frameworks/zephyr_fixes.py. Interface:
-    apply_patch(src_patch, framework_dir, target_relpath=None)
+    apply_patch(src_patch, framework_dir, lease, target_relpath=None)
 """
 
 import os
 from os.path import join
 
 
-def apply_patch(src_patch, framework_dir, target_relpath=None):
+def apply_patch(src_patch, framework_dir, lease, target_relpath=None):
     """Apply a unified-diff patch to the framework package (idempotent).
 
     Each hunk's target file is determined by its ``+++`` line (stripped of a/ b/
@@ -25,7 +26,7 @@ def apply_patch(src_patch, framework_dir, target_relpath=None):
     Returns: {"applied": int, "already-applied": int}.
     Raises RuntimeError if a hunk does not match (build should fail).
     """
-    stats = _apply_unified_patch(src_patch, framework_dir)
+    stats = _apply_unified_patch(src_patch, framework_dir, lease)
     name = os.path.basename(src_patch)
     if stats["applied"] > 0:
         print("Applied Zephyr patch: %s (%d hunk(s))" % (name, stats["applied"]))
@@ -69,22 +70,21 @@ def _read_text_lines(file_path):
     return text.splitlines(), _detect_newline(text), text.endswith(("\n", "\r"))
 
 
-def _write_text_lines(file_path, lines, newline, trailing_newline):
+def _render_text_lines(lines, newline, trailing_newline):
     text = newline.join(lines)
     if trailing_newline:
         text += newline
-
-    with open(file_path, "w", encoding="utf-8", newline="") as f:
-        f.write(text)
+    return text
 
 
-def _apply_patch_hunk(file_path, old_lines, new_lines):
+def _apply_patch_hunk(file_path, old_lines, new_lines, lease):
     lines, newline, trailing_newline = _read_text_lines(file_path)
 
     old_index = _find_block(lines, old_lines)
     if old_index >= 0:
         lines[old_index:old_index + len(old_lines)] = new_lines
-        _write_text_lines(file_path, lines, newline, trailing_newline)
+        lease.write_text(
+            file_path, _render_text_lines(lines, newline, trailing_newline))
         return "applied"
 
     if _find_block(lines, new_lines) >= 0:
@@ -93,7 +93,7 @@ def _apply_patch_hunk(file_path, old_lines, new_lines):
     raise RuntimeError("patch hunk did not match %s" % file_path)
 
 
-def _apply_unified_patch(patch_path, target_root):
+def _apply_unified_patch(patch_path, target_root, lease):
     with open(patch_path, "r", encoding="utf-8", newline="") as f:
         patch_lines = f.read().splitlines()
 
@@ -107,7 +107,7 @@ def _apply_unified_patch(patch_path, target_root):
             return
 
         file_path = join(target_root, target_relpath)
-        result = _apply_patch_hunk(file_path, old_lines, new_lines)
+        result = _apply_patch_hunk(file_path, old_lines, new_lines, lease)
         stats[result] += 1
         old_lines.clear()
         new_lines.clear()

@@ -3,23 +3,23 @@
 Zephyr framework override applier (executor B).
 
 Pure executor: copies one override file over a target path inside the
-framework-zephyr package. Reads no manifest, knows nothing about board/version —
-it only receives "source file, framework root, target relpath, optional baseline".
-Includes baseline_sha verification to catch silent regressions when the framework
-package is upgraded (a whole-file override could silently clobber a newer upstream
-file).
+framework root. Reads no manifest, knows nothing about board/version —
+it only receives "source file, framework root, target relpath, optional
+baseline". Writes through the caller's FrameworkLease, so the edit is undone
+when the build process ends. Includes baseline_sha verification to catch
+silent regressions when the framework package is upgraded (a whole-file
+override could silently clobber a newer upstream file).
 
 Dispatched by builder/frameworks/zephyr_fixes.py. Interface:
-    apply_override(src_override, framework_dir, target_relpath, baseline_sha=None)
+    apply_override(src_override, framework_dir, target_relpath, lease, baseline_sha=None)
 """
 
 import hashlib
 import os
-import shutil
 from os.path import join
 
 
-def apply_override(src_override, framework_dir, target_relpath, baseline_sha=None):
+def apply_override(src_override, framework_dir, target_relpath, lease, baseline_sha=None):
     """Copy src_override over framework_dir/target_relpath (whole file).
 
     baseline_sha handling (guards against framework upgrades silently clobbering
@@ -39,7 +39,7 @@ def apply_override(src_override, framework_dir, target_relpath, baseline_sha=Non
     if baseline_sha and os.path.isfile(dst):
         actual = _sha256(dst)
         if actual == override_src_sha:
-            # Already our override version (previous build applied it) — idempotent.
+            # Already our override version (applied earlier in this build) — idempotent.
             baseline_ok = None
         elif actual != baseline_sha:
             warning = (
@@ -53,7 +53,7 @@ def apply_override(src_override, framework_dir, target_relpath, baseline_sha=Non
             baseline_ok = True
 
     os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
-    shutil.copy2(src_override, dst)
+    lease.copy_file(src_override, dst)
     print("Applied Zephyr override: %s -> %s" % (target_relpath, os.path.basename(src_override)))
 
     return {"applied": True, "baseline_ok": baseline_ok, "warning": warning}
