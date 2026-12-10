@@ -519,8 +519,6 @@ def _patch_platformio_extra_modules(framework_dir):
     These modules are installed by this platform, rather than by a user's west
     manifest. Register valid cached modules directly so a clean installation
     and a CMake reconfigure do not depend solely on a transient SCons variable.
-    In particular, xiao_dfu_reset implements the nRF54LM20B application's
-    1200-bps USB CDC touch callback and must be present in every clean install.
     """
     build_py = join(framework_dir, "scripts", "platformio", "platformio-build.py")
     if not os.path.isfile(build_py):
@@ -531,14 +529,13 @@ def _patch_platformio_extra_modules(framework_dir):
 
     legacy_marker = "    # Auto-add the xiao_dfu_reset module"
     cmake_marker = '    cmake_cmd.extend(["-D", "ZEPHYR_MODULES=" + ";".join(modules)])'
-    old_cached_module_tuple = (
+    cached_module_tuple = (
         '    for _xiao_module in ("sdk-edge-ai", "edge-impulse-sdk-zephyr"):'
     )
     cached_addition = (
         "    # Auto-add XIAO-provisioned Zephyr modules. These are not in a\n"
         "    # project's west manifest, so discover them from the framework cache.\n"
-        "    for _xiao_module in (\"xiao_dfu_reset\", \"sdk-edge-ai\",\n"
-        "                         \"edge-impulse-sdk-zephyr\"):\n"
+        "    for _xiao_module in (\"sdk-edge-ai\", \"edge-impulse-sdk-zephyr\"):\n"
         "        _xiao_module_dir = os.path.join(\n"
         "            FRAMEWORK_DIR, \"_pio\", \"modules\", _xiao_module)\n"
         "        if os.path.isfile(os.path.join(_xiao_module_dir, \"zephyr\", \"module.yml\")):\n"
@@ -564,16 +561,15 @@ def _patch_platformio_extra_modules(framework_dir):
     )
 
     changed = False
-    # Upgrade framework caches patched by the older Edge AI integration. Those
-    # scripts discover only the Edge AI modules and therefore silently omit the
-    # DFU callback after a clean PlatformIO installation.
-    if old_cached_module_tuple in text:
-        text = text.replace(
-            old_cached_module_tuple,
-            '    for _xiao_module in ("xiao_dfu_reset", "sdk-edge-ai",\n'
-            '                         "edge-impulse-sdk-zephyr"):',
-            1,
-        )
+    # Caches patched while the 1200-bps DFU trigger was still a module name it
+    # here. The trigger comes with the board directory now, so those scripts
+    # discover the Edge AI modules only, as a fresh cache does.
+    retired_module_tuple = (
+        '    for _xiao_module in ("xiao_dfu_reset", "sdk-edge-ai",\n'
+        '                         "edge-impulse-sdk-zephyr"):'
+    )
+    if retired_module_tuple in text:
+        text = text.replace(retired_module_tuple, cached_module_tuple, 1)
         changed = True
 
     for addition in (cached_addition, override_addition):
@@ -781,35 +777,6 @@ def _ensure_module(label, cache_dir, remote, revision, override_env):
     return os.path.normpath(cache_dir)
 
 
-def _provision_xiao_dfu_module(framework_dir):
-    """Refresh the 20B DFU module and board retention configuration.
-
-    Framework board files are copied only when missing, and the framework
-    package is cached by PlatformIO. Refresh both inputs on every 20B build so
-    UART line control, boot-mode retention, and diagnostic output stay in sync
-    with the platform repository.
-    """
-    source_module = join(platform_dir, "zephyr", "modules", "xiao_dfu_reset")
-    target_module = join(framework_dir, "_pio", "modules", "xiao_dfu_reset")
-    source_board = join(platform_dir, "zephyr", "nrf", "boards", "seeed",
-                        "xiao_nrf54lm20b", "nrf54lm20b_cpuapp_common.dtsi")
-    target_board = join(framework_dir, "boards", "seeed", "xiao_nrf54lm20b",
-                        "nrf54lm20b_cpuapp_common.dtsi")
-
-    if not os.path.isdir(source_module):
-        raise RuntimeError("Missing bundled xiao_dfu_reset module")
-    if os.path.isdir(target_module):
-        shutil.rmtree(target_module)
-    elif os.path.exists(target_module):
-        os.remove(target_module)
-    shutil.copytree(source_module, target_module)
-
-    if not os.path.isfile(source_board):
-        raise RuntimeError("Missing XIAO nRF54LM20B board DTSI")
-    shutil.copyfile(source_board, target_board)
-    print("XIAO: refreshed 20B DFU module and boot-mode retention in framework")
-
-
 def _patch_cdc_vidpid(framework_dir):
     """Force the XIAO nRF54LM20B app CDC to Seeed 0x2886:0x8013.
 
@@ -965,7 +932,6 @@ _patch_platformio_framework_package_name(framework_dir, framework_package_name)
 _patch_platformio_mcuboot_signing(framework_dir)
 _patch_platformio_prebuilt_lib_linking(framework_dir)
 _patch_platformio_extra_modules(framework_dir)
-_provision_xiao_dfu_module(framework_dir)
 _patch_cdc_vidpid(framework_dir)
 _provision_edge_ai()
 

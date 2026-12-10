@@ -8,7 +8,7 @@
  * USB device message hub: owns the one message callback Zephyr allows per
  * USB device context and hands every message to the listeners registered
  * through xiao_usb_msg_subscribe(). The VBUS policy (xiao_usb_follow_vbus.c)
- * and the xiao_dfu_reset module are the listeners.
+ * and the 1200-bps DFU trigger (xiao_usb_cdc_touch_dfu.c) are the listeners.
  */
 
 #include <errno.h>

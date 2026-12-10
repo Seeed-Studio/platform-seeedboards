@@ -23,17 +23,18 @@ if USB_DEVICE_STACK_NEXT
 
 # Zephyr keeps a single message callback per USB device context and refuses a
 # second registration with -EALREADY. The VBUS policy below and the 1200-bps
-# DFU trigger of the xiao_dfu_reset module both need those messages, so the
-# board owns the slot and hands every message to its listeners
-# (xiao_usb_msg_hub.c).
+# DFU trigger both need those messages, so the board owns the slot and hands
+# every message to its listeners (xiao_usb_msg_hub.c).
 config XIAO_USB_MSG_HUB
 	bool
-	default y if XIAO_DFU_RESET
+	default y if CDC_TOUCH_DFU
 
+# Two listeners come with the board; the rest is headroom for an application
+# that subscribes to the hub instead of registering its own callback.
 config XIAO_USB_MSG_HUB_LISTENERS
 	int "USB message listeners the board hub serves"
 	depends on XIAO_USB_MSG_HUB
-	default 2
+	default 4
 	range 1 8
 
 # The nRF54L USBHS controller can only be touched while VBUS is valid, so the
@@ -59,5 +60,35 @@ config XIAO_USB_FOLLOW_VBUS
 	  policy only records the VBUS level and acts once the
 	  APPLICATION-level initialization has run, so it does not overlap the
 	  serial backend's own enable.
+
+# The board ships with an MCUboot firmware loader that writes the application
+# slot over USB MCUmgr and is entered with Button 0. The 1200-bps touch does
+# without the button: a host opens the application's CDC ACM port at 1200
+# baud, the application records the bootloader boot mode in the retained
+# memory and cold-reboots, and MCUboot starts the loader instead of the
+# application. Line coding arrives as a USB device message, so the trigger is
+# a listener of the hub. The loader writes the application slot only; the
+# bootloader itself is never replaced.
+#
+# The default follows the board's CDC ACM serial backend, because the host
+# finds the port to touch by the backend's VID:PID. An application that
+# brings up its own USB device has no use for the trigger: it turns the
+# backend off, and the hub goes with it, leaving the message callback to the
+# application.
+config CDC_TOUCH_DFU
+	bool "Enter the bootloader on a 1200-bps CDC touch"
+	select XIAO_USB_MSG_HUB
+	select UART_LINE_CTRL
+	select REBOOT
+	select RETAINED_MEM
+	select RETENTION
+	select RETENTION_BOOT_MODE
+	default y if CDC_ACM_SERIAL_INITIALIZE_AT_BOOT
+	help
+	  Cold-reboot into the MCUboot firmware loader when the host sets the
+	  CDC ACM line coding to 1200 baud, the way Arduino-style bootloaders
+	  are entered. The default follows the board's CDC ACM serial backend:
+	  turn the backend off (CONFIG_CDC_ACM_SERIAL_INITIALIZE_AT_BOOT=n) and
+	  this goes off with it.
 
 endif # USB_DEVICE_STACK_NEXT
