@@ -13,6 +13,7 @@ on:
       - 'platform_cfg/**'
       - 'scripts/ci/_examples_build_lib.py'
       - 'scripts/ci/build_zephyr_examples.py'
+      - 'scripts/ci/framework_digest.py'
       - 'zephyr/**'
       - 'examples/zephyr-*/**'
       - 'examples/seeed-xiao-nrf54lm20a-v2/**'
@@ -30,6 +31,7 @@ on:
       - 'platform_cfg/**'
       - 'scripts/ci/_examples_build_lib.py'
       - 'scripts/ci/build_zephyr_examples.py'
+      - 'scripts/ci/framework_digest.py'
       - 'zephyr/**'
       - 'examples/zephyr-*/**'
       - 'examples/seeed-xiao-nrf54lm20a-v2/**'
@@ -74,6 +76,16 @@ jobs:
       - name: Install PlatformIO
         run: python -m pip install --upgrade pip platformio rich-click intelhex
 
+      # framework-zephyr is one package shared with the user's other Zephyr
+      # platforms. The fixes this platform applies to it are leased for one
+      # build and restored when it ends; the digest taken here is compared
+      # again after the last build.
+      - name: Snapshot the installed framework-zephyr
+        run: |
+          version=$(python -c "import json; print(json.load(open('platform.json'))['packages']['framework-zephyr']['version'])")
+          platformio pkg install --global --tool "platformio/framework-zephyr@$version"
+          python scripts/ci/framework_digest.py ~/.platformio/packages/framework-zephyr > /tmp/framework-zephyr.before
+
       # The platform also obtains these dependencies automatically on a user's
       # first Edge AI build. Check them out explicitly in CI so the test is
       # deterministic and does not rely on a runtime clone or a runner cache.
@@ -96,6 +108,12 @@ jobs:
           XIAO_EDGE_AI_DIR: ${{ github.workspace }}/.ci-deps/sdk-edge-ai
           XIAO_EDGE_IMPULSE_DIR: ${{ github.workspace }}/.ci-deps/edge-impulse-sdk-zephyr
         run: python scripts/ci/build_zephyr_examples.py --log-dir .pio-ci-logs/zephyr --firmware-out dist/firmware --quiet
+
+      - name: Verify framework-zephyr is as installed
+        if: always()
+        run: |
+          test ! -d ~/.platformio/packages/framework-zephyr/.seeed/saved
+          python scripts/ci/framework_digest.py ~/.platformio/packages/framework-zephyr | diff /tmp/framework-zephyr.before -
 
       - name: Upload Zephyr build logs
         if: always()

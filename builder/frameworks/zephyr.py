@@ -41,7 +41,6 @@ Import("env")
 platform_name = env.subst("$PIOPLATFORM")
 board_name = env.get("BOARD", "")
 platform = env.PioPlatform()
-framework_package_name = env.BoardConfig().get("build.zephyr.package", "")
 platform_dir = platform.get_dir()
 framework_version = None
 
@@ -60,9 +59,23 @@ if _zephyr_platform_override:
         PIOPLATFORM=_zephyr_platform_override
     )
 # Clone hal_nordic package from west.yaml if not present
-framework_dir = platform.get_package_dir(framework_package_name)
+framework_dir = platform.get_package_dir("framework-zephyr")
 west_yml_path = join(framework_dir, "west.yml")
 hal_nordic_dir = join(framework_dir, "_pio", "modules", "hal", "nordic")
+
+# framework-zephyr is one package shared by every platform that resolves to
+# this Zephyr version, and the official vendor platforms build from it as
+# installed. Every edit to an installed file below (the board definitions
+# copied into boards/seeed/, the platformio-build.py compatibility patches,
+# the fixes.yml patches and overrides) therefore goes through a lease: it
+# keeps the installed copy, serializes the builds that use the package, and
+# puts everything back when this process exits.
+if join(platform_dir, "builder", "frameworks") not in sys.path:
+    sys.path.append(join(platform_dir, "builder", "frameworks"))
+from zephyr_lease import FrameworkLease
+
+lease = FrameworkLease(framework_dir)
+lease.hold()
 
 # Copy custom board definitions into Zephyr framework boards directory
 # so that Zephyr CMake can discover them during build configuration.
@@ -98,7 +111,7 @@ def _get_framework_version():
     parts = raw_version.split(".")
     if len(parts) < 2 or not parts[1].isdigit():
         raise RuntimeError(
-            f"Unexpected {framework_package_name} version: {raw_version}"
+            f"Unexpected framework-zephyr version: {raw_version}"
         )
 
     encoded = parts[1].zfill(5)
@@ -127,19 +140,16 @@ if platform_board_source_roots:
             stale_arm_dst = join(framework_boards_dir, board_name_dir)
             if not os.path.isdir(src):
                 continue
+            # A copy left under boards/arm/ by an older version of this
+            # platform; the Zephyr tree ships none of our boards there, so
+            # it is ours to remove for good, not something to restore.
             if os.path.isdir(stale_arm_dst):
                 shutil.rmtree(stale_arm_dst)
             if board_copy_mode == "missing-only" and os.path.exists(dst):
                 continue
             # Refresh copied board definitions on every build so local DTS/Kconfig
             # changes always override any stale board copies inside the framework.
-            if os.path.islink(dst) and not os.path.exists(dst):
-                os.remove(dst)
-            elif os.path.isdir(dst):
-                shutil.rmtree(dst)
-            elif os.path.exists(dst):
-                os.remove(dst)
-            shutil.copytree(src, dst)
+            lease.copy_tree(src, dst)
             print(f"Copied board: {board_name_dir} -> {dst}")
 
 import re
@@ -304,8 +314,7 @@ def _patch_platformio_path_handling(framework_dir):
         if needle in text and replacement not in text:
             text = text.replace(needle, replacement)
 
-    with open(build_py, "w", encoding="utf-8") as fp:
-        fp.write(text)
+    lease.write_text(build_py, text)
 
 
 def _patch_platformio_object_naming(framework_dir):
@@ -361,35 +370,7 @@ def _patch_platformio_object_naming(framework_dir):
         text = text.replace(old_else, new_else)
         changed = True
     if changed:
-        with open(build_py, "w", encoding="utf-8") as fp:
-            fp.write(text)
-
-
-def _patch_platformio_framework_package_name(framework_dir, framework_package_name):
-    """Make PlatformIO's bundled Zephyr script use the selected package name."""
-    build_py = join(framework_dir, "scripts", "platformio", "platformio-build.py")
-    if not os.path.isfile(build_py):
-        return
-
-    with open(build_py, "r", encoding="utf-8") as fp:
-        text = fp.read()
-
-    replacements = {
-        'platform.get_package_dir("framework-zephyr")': f'platform.get_package_dir("{framework_package_name}")',
-        'platform.get_package_version("framework-zephyr")': f'platform.get_package_version("{framework_package_name}")',
-        'platform.get_package("framework-zephyr")': f'platform.get_package("{framework_package_name}")',
-        'config["name"].replace("framework-zephyr", "")': f'config["name"].replace("{framework_package_name}", "")',
-    }
-
-    changed = False
-    for needle, replacement in replacements.items():
-        if needle in text and replacement not in text:
-            text = text.replace(needle, replacement)
-            changed = True
-
-    if changed:
-        with open(build_py, "w", encoding="utf-8") as fp:
-            fp.write(text)
+        lease.write_text(build_py, text)
 
 
 def _patch_platformio_mcuboot_signing(framework_dir):
@@ -468,8 +449,7 @@ def _patch_platformio_mcuboot_signing(framework_dir):
         changed = True
 
     if changed:
-        with open(build_py, "w", encoding="utf-8") as fp:
-            fp.write(text)
+        lease.write_text(build_py, text)
         print("XIAO: enabled default MCUboot signing for board-declared images")
 
 
@@ -514,8 +494,7 @@ def _patch_platformio_prebuilt_lib_linking(framework_dir):
 
     if old in text and new not in text:
         text = text.replace(old, new)
-        with open(build_py, "w", encoding="utf-8") as fp:
-            fp.write(text)
+        lease.write_text(build_py, text)
         print("Patched PlatformIO: prebuilt-archive linking (-l form for abs .a)")
 
 
@@ -593,8 +572,7 @@ def _patch_platformio_extra_modules(framework_dir):
         text = text.replace(marker, addition + marker, 1)
         changed = True
     if changed:
-        with open(build_py, "w", encoding="utf-8") as fp:
-            fp.write(text)
+        lease.write_text(build_py, text)
         print("XIAO Edge AI: enabled Zephyr module discovery")
 
 
@@ -812,7 +790,7 @@ def _provision_xiao_dfu_module(framework_dir):
 
     if not os.path.isfile(source_board):
         raise RuntimeError("Missing XIAO nRF54LM20B board DTSI")
-    shutil.copyfile(source_board, target_board)
+    lease.copy_file(source_board, target_board)
     print("XIAO: refreshed 20B DFU module and boot-mode retention in framework")
 
 
@@ -866,8 +844,7 @@ def _patch_cdc_vidpid(framework_dir):
         # Unrecognised file shape; leave it untouched rather than corrupt it.
         return
 
-    with open(path, "w", encoding="utf-8") as fp:
-        fp.write(text)
+    lease.write_text(path, text)
     print("XIAO: ensured CDC ACM VID:PID = 2886:8013 in board Kconfig.defconfig")
 
 
@@ -967,7 +944,6 @@ _ensure_minimal_west_workspace(framework_dir)
 _preinstall_west_deps(framework_dir, env.subst("$PIOPLATFORM"))
 _patch_platformio_path_handling(framework_dir)
 _patch_platformio_object_naming(framework_dir)
-_patch_platformio_framework_package_name(framework_dir, framework_package_name)
 _patch_platformio_mcuboot_signing(framework_dir)
 _patch_platformio_prebuilt_lib_linking(framework_dir)
 _patch_platformio_extra_modules(framework_dir)
@@ -1003,13 +979,16 @@ if board_name == "seeed-xiao-stm32c5":
 
 # Apply per-board Zephyr fixes (patches + overrides) registered in
 # zephyr/fixes.yml. Dispatched by zephyr_fixes.py — boards absent from the
-# manifest get no fixes, so there is no coupling across boards/packages.
-sys.path.insert(0, join(platform_dir, "builder", "frameworks"))
+# manifest get no fixes. They are written through the lease: a board's fixes
+# are gone by the time any other board's build starts.
 from zephyr_fixes import apply_all
 
 apply_all(platform_dir, framework_dir,
           platform.get_zephyr_board_name(board_name),
-          _get_framework_version())
+          _get_framework_version(), lease)
+# The last edit is in: give the edited files their timestamps before
+# the engine reads them.
+lease.settle()
 
 SConscript(
     join(framework_dir, "scripts", "platformio", "platformio-build.py"), exports="env")
