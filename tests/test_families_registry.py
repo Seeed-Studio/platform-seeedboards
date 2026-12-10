@@ -9,7 +9,7 @@ sitting next to ours.
 
 The repo root goes on sys.path appended — never inserted — so the top-level
 platform.py cannot shadow the stdlib platform module (see
-test_platform_cfg_esp.py for the shadowing hazard).
+test_family_esp_debug_tools.py for the shadowing hazard).
 """
 
 import pathlib
