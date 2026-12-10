@@ -74,4 +74,9 @@ config CDC_ACM_SERIAL_PRODUCT_STRING
 	string
 	default "XIAO_NRF54LM20A_V2"
 
+# USB device message hub and VBUS policy, shared with the XIAO nRF54LM20B.
+# Sourced here, before the driver Kconfig, so its bound on the boot-time VBUS
+# wait replaces the upstream default.
+rsource "../common/usb/Kconfig.xiao_usb"
+
 endif # BOARD_XIAO_NRF54LM20A_NRF54LM20A_CPUAPP && BOARD_REVISION_2_0_0

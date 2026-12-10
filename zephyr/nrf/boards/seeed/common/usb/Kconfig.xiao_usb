@@ -1,0 +1,63 @@
+# Copyright (c) 2026 Seeed Technology Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+
+# USB device policy shared by the Seeed nRF boards with the nRF54L USBHS
+# controller. Each board's Kconfig.defconfig sources this file, so the
+# defaults below are parsed before the ones they replace.
+
+# The nRF54L USBHS UDC driver cannot touch the controller until VBUS is
+# valid: udc_enable() waits for the VBUS-ready event, and with the upstream
+# default of 0 it waits forever. The CDC ACM serial backend enables the
+# device from a SYS_INIT at APPLICATION level, so a power-up without VBUS
+# parked the main thread there and main() was never reached (plugging VBUS
+# released it, no reset needed). Bound the wait so the board boots on VBAT
+# alone; XIAO_USB_FOLLOW_VBUS (xiao_usb_follow_vbus.c) then follows VBUS.
+# VBUS detection only starts in usbd_init(), right before usbd_enable(), so
+# this also bounds the boot with VBUS attached: keep it well above the
+# VREGUSB detection time.
+config UDC_DWC2_USBHS_VBUS_READY_TIMEOUT
+	int
+	default 200 if UDC_DWC2
+
+if USB_DEVICE_STACK_NEXT
+
+# Zephyr keeps a single message callback per USB device context and refuses a
+# second registration with -EALREADY. The VBUS policy below and the 1200-bps
+# DFU trigger of the xiao_dfu_reset module both need those messages, so the
+# board owns the slot and hands every message to its listeners
+# (xiao_usb_msg_hub.c).
+config XIAO_USB_MSG_HUB
+	bool
+	default y if XIAO_DFU_RESET
+
+config XIAO_USB_MSG_HUB_LISTENERS
+	int "USB message listeners the board hub serves"
+	depends on XIAO_USB_MSG_HUB
+	default 2
+	range 1 8
+
+# The nRF54L USBHS controller can only be touched while VBUS is valid, so the
+# CDC ACM serial backend cannot simply bring the device up once at boot: its
+# wait is bounded (UDC_DWC2_USBHS_VBUS_READY_TIMEOUT above), which leaves the
+# device initialized but disabled after a power-up without VBUS. A device
+# left enabled after unplugging also keeps the controller and its 24 MHz
+# clock drawing current, and Nordic's nrf_desktop disables it for
+# correctness as well: the UDC driver is powered down with VBUS and stops
+# reporting to the stack. Follow VBUS instead.
+config XIAO_USB_FOLLOW_VBUS
+	bool "Keep the USB device in step with VBUS"
+	select XIAO_USB_MSG_HUB
+	default y if CDC_ACM_SERIAL_ENABLE_AT_BOOT
+	help
+	  Enables the USB device contexts when VBUS is detected and disables
+	  them when VBUS is removed. Only VBUS edges are acted on, so an
+	  application that disables its device for its own reasons is not
+	  second-guessed until the next edge. The default covers the builds
+	  where the board's CDC ACM serial backend brings USB up at boot; an
+	  application that manages its own USB device leaves this off and
+	  enables its device on USBD_MSG_VBUS_READY itself. During boot the
+	  policy only records the VBUS level and acts once the
+	  APPLICATION-level initialization has run, so it does not overlap the
+	  serial backend's own enable.
+
+endif # USB_DEVICE_STACK_NEXT

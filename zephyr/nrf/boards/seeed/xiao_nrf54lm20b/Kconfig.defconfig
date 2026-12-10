@@ -60,4 +60,9 @@ config CDC_ACM_SERIAL_PRODUCT_STRING
 	string
 	default "XIAO_NRF54LM20B"
 
+# USB device message hub and VBUS policy, shared with the other Seeed nRF
+# boards that have native USB. Sourced here, before the driver Kconfig, so
+# its bound on the boot-time VBUS wait replaces the upstream default.
+rsource "../common/usb/Kconfig.xiao_usb"
+
 endif # BOARD_XIAO_NRF54LM20B_NRF54LM20B_CPUAPP

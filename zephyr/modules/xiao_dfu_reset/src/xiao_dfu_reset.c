@@ -12,6 +12,10 @@
 #include <zephyr/sys/reboot.h>
 #include <zephyr/usb/usbd.h>
 
+#ifdef CONFIG_XIAO_USB_MSG_HUB
+#include <xiao_usb_msg.h>
+#endif
+
 #define DFU_TRIGGER_BAUDRATE 1200U
 
 static struct k_work xiao_dfu_init_work;
@@ -83,11 +87,23 @@ static int xiao_dfu_init(void)
 	k_work_init(&xiao_dfu_debug_work, xiao_dfu_debug_fn);
 	k_work_init(&xiao_dfu_trigger_work, xiao_dfu_trigger_fn);
 
+#ifdef CONFIG_XIAO_USB_MSG_HUB
+	/* The board owns the message callback of every context and hands the
+	 * messages to its listeners.
+	 */
+	STRUCT_SECTION_FOREACH(usbd_context, ctx) {
+		count++;
+	}
+	if (xiao_usb_msg_subscribe(xiao_dfu_msg_cb) != 0) {
+		count = 0U;
+	}
+#else
 	STRUCT_SECTION_FOREACH(usbd_context, ctx) {
 		if (usbd_msg_register_cb(ctx, xiao_dfu_msg_cb) == 0) {
 			count++;
 		}
 	}
+#endif
 
 	xiao_dfu_ctx_count = count;
 	k_work_submit(&xiao_dfu_init_work);
