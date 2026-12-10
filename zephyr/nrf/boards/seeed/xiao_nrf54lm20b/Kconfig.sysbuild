@@ -25,9 +25,11 @@
 #
 # WARNING: the rebuilt mcuboot child is a build artifact for signing config
 # only. It is NOT the factory bootloader (no Button-0 debounce window, no
-# serial). `west flash` over a debug probe would program it over the factory
-# bootloader -- update applications through USB DFU (zephyr.signed.bin)
-# instead, or flash only the application image.
+# serial). A plain `west flash` goes over USB and writes the application slot
+# alone, so it never touches the factory bootloader; over a debug probe
+# (`west flash --runner nrfutil` or `--runner jlink`) the image would be
+# programmed over it -- flash only the application image there instead
+# (zephyr.signed.bin, not merged.hex).
 
 if BOARD_XIAO_NRF54LM20B_NRF54LM20B_CPUAPP
 

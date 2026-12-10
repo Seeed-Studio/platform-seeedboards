@@ -57,9 +57,10 @@ def BeforeUpload(target, source, env):  # pylint: disable=W0613,W0621
 
 # USB CDC identities for the nrfutil-mcumgr upload path (app/loader VID:PID)
 # are declared per board in the manifest's upload.cdc; the port resolution,
-# 1200-bps touch and loader-CDC wait live in mcumgrupload.py in this
-# directory, which runs as a child console process so Ctrl+C can interrupt
-# every wait (see the nrfutil-mcumgr branch below).
+# 1200-bps touch and loader-CDC wait live in mcumgrupload.py beside the
+# board definitions (zephyr/nrf/boards/seeed/common/usb_dfu), which runs as
+# a child console process so Ctrl+C can interrupt every wait (see the
+# nrfutil-mcumgr branch below).
 
 
 env = DefaultEnvironment()
@@ -570,11 +571,14 @@ elif upload_protocol == "nrfutil-mcumgr":
     if "upload" in COMMAND_LINE_TARGETS:
         nrfutil_executable = _ensure_nrfutil_installed()
 
+    # The uploader lives with the board files (zephyr/nrf/boards/seeed/
+    # common/usb_dfu) so that an nRF Connect SDK build reaches the same file
+    # through `west flash`, which reads the board root only.
     env.Replace(
         UPLOADCMD=" ".join([
             '"$PYTHONEXE"',
-            '"%s"' % join(platform.get_dir(), "builder", "board_build", "nrf",
-                          "mcumgrupload.py"),
+            '"%s"' % join(platform.get_dir(), "zephyr", "nrf", "boards", "seeed",
+                          "common", "usb_dfu", "mcumgrupload.py"),
             "--nrfutil", '"%s"' % nrfutil_executable,
             "--app-vidpid", app_vidpid,
             "--loader-vidpid", " ".join('"%s"' % v for v in loader_vidpids),

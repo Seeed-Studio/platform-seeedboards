@@ -1,24 +1,37 @@
 #!/usr/bin/env python3
 """
-nrfutil mcu-manager serial uploader for XIAO nRF54LM20B-class boards.
+USB DFU uploader for the XIAO nRF54LM20B-class boards.
 
-Runs as its own console process so Ctrl+C aborts every wait instantly.
-PlatformIO/SCons executes upload actions inside a worker thread where
-CPython never raises KeyboardInterrupt on Windows (the SIGINT flag is
-only handled on the main thread, which stays parked in an uninterruptible
-Thread.join for the whole task), so wait loops living inside the builder
-cannot be interrupted at all. As a direct child of the console this
-script receives the Ctrl+C event itself and dies immediately, taking the
-nrfutil child with it -- the same mechanism that makes the STM32 UF2
-uploader (uf2upload.py) interruptible.
+Flashes a signed MCUboot image through the board's firmware loader: the
+running application is asked, with a 1200-bps CDC ACM line-coding request,
+to reboot into the loader, and the loader takes the image over its own USB
+MCUmgr port.
 
-Ported from DfuUpload1200 and its helpers in
-builder/board_build/nrf/nrf_build.py; the busy-port handling and the
-9600-bps line-coding prime before the 1200-bps touch come from PR #100.
+Two build systems call this one file:
 
-Board CDC identities come from the manifest's upload.cdc:
+- PlatformIO's nrf builder runs it as its own console process, so Ctrl+C
+  aborts every wait instantly. PlatformIO/SCons executes upload actions
+  inside a worker thread where CPython never raises KeyboardInterrupt on
+  Windows (the SIGINT flag is only handled on the main thread, which stays
+  parked in an uninterruptible Thread.join for the whole task), so wait
+  loops living inside the builder cannot be interrupted at all. As a direct
+  child of the console this script receives the Ctrl+C event itself and
+  dies immediately, taking the nrfutil child with it -- the same mechanism
+  that makes the STM32 UF2 uploader (uf2upload.py) interruptible.
+- An nRF Connect SDK build reaches it through `west flash`: the boards'
+  board.cmake select Zephyr's generic misc-flasher runner, which runs the
+  wrapper next to this file with the application's build directory as the
+  first argument, and the image is looked up in that directory. That is
+  why the file lives with the board files: a build outside PlatformIO
+  reads the board root and nothing else from this repository.
+
+Ported from DfuUpload1200 and its helpers in the PlatformIO builder; the
+busy-port handling and the 9600-bps line-coding prime before the 1200-bps
+touch come from PR #100.
+
+Board CDC identities come from the caller:
   app_vidpid    : the running user app (Seeed VID 0x2886, CDC_ACM_SERIAL_PID
-                  per board, set in the framework board Kconfig).
+                  per board, set in the board Kconfig.defconfig).
   loader_vidpids: the DFU loader image (Seeed VID 0x2886, PID baked into the
                   factory USB_DFU.hex). A list so a legacy loader VID:PID can
                   be added in one line.
@@ -26,7 +39,9 @@ Board CDC identities come from the manifest's upload.cdc:
 
 import argparse
 import errno
+import os
 import platform
+import shutil
 import subprocess
 import sys
 import time
@@ -35,10 +50,19 @@ LOADER_WAIT_TIMEOUT = 60   # seconds to poll for the loader CDC
 UPLOAD_TIMEOUT = 120       # nrfutil image-upload --timeout
 RESET_TIMEOUT = 60         # nrfutil reset --timeout
 
+# USB serial numbers of the boards to serve, as `west flash -i <id>` passes
+# them (the nRF Connect extension names a board that way). Empty means every
+# board of the kind. The CDC port carries the number as its USB serial number.
+DEV_IDS = []
+
 
 def _list_ports():
     from serial.tools import list_ports
-    return list_ports.comports()
+    ports = list_ports.comports()
+    if DEV_IDS:
+        ports = [p for p in ports
+                 if p.serial_number and p.serial_number.lower() in DEV_IDS]
+    return ports
 
 
 def _vidpid_of(port_info):
@@ -217,15 +241,88 @@ def resolve_upload_port(app_vidpid, loader_vidpids, explicit=None):
     if not port:
         sys.stderr.write(
             "Error: could not find the DFU port. Put the board in DFU mode "
-            "(hold Button 0 / P0.09 + reset) and retry, or set the port "
-            "explicitly: `upload_port = COMxx` in platformio.ini or "
-            "`pio run -t upload --upload-port COMxx`.\n")
+            "(hold Button 0 / P0.09 + reset) and retry, or name the port "
+            "explicitly: `pio run -t upload --upload-port COMxx` with "
+            "PlatformIO, `west flash -- --port COMxx` with west.\n")
         return None
     print("DFU port detected: %s" % port)
     return port
 
 
-def run_nrfutil(nrfutil, arguments):
+def _skip_reason(build_dir):
+    """Why nothing is to be uploaded for this build directory, or None.
+
+    A sysbuild gives every image its own directory, built for the same board
+    and therefore with the same board.cmake, and a plain `west flash` visits
+    all of them in flash order. The bootloader is never written over USB, and
+    the application package at the sysbuild root holds every upgradable image,
+    so it is uploaded once, from the default image's directory.
+    """
+    config = os.path.join(build_dir, "zephyr", ".config")
+    try:
+        with open(config, "r", encoding="utf-8") as fp:
+            bootloader = any(line.strip() == "CONFIG_MCUBOOT=y"
+                             for line in fp)
+    except OSError:
+        bootloader = False
+    if bootloader:
+        return ("this is the bootloader image itself; USB DFU writes the "
+                "application slot only and never replaces the bootloader")
+    domains = os.path.join(build_dir, os.pardir, "domains.yaml")
+    if os.path.isfile(domains):
+        image = os.path.basename(os.path.normpath(build_dir))
+        with open(domains, "r", encoding="utf-8") as fp:
+            for line in fp:
+                if line.startswith("default:"):
+                    default = line.split(":", 1)[1].strip()
+                    if image != default:
+                        return ("this is not the default image of its "
+                                "sysbuild; the application package is "
+                                "uploaded once, from '%s'" % default)
+                    break
+    return None
+
+
+def _find_firmware(build_dir):
+    """Locate the application package of a west build directory.
+
+    A plain build puts dfu_application.zip next to its zephyr/ directory. A
+    sysbuild puts it in the parent of each image's directory, and that
+    parent is only trusted when it is a sysbuild root (domains.yaml).
+    """
+    if not build_dir:
+        return None
+    candidates = [os.path.join(build_dir, "dfu_application.zip")]
+    if os.path.isfile(os.path.join(build_dir, os.pardir, "domains.yaml")):
+        candidates.append(os.path.join(build_dir, os.pardir,
+                                       "dfu_application.zip"))
+    for candidate in candidates:
+        if os.path.isfile(candidate):
+            return os.path.normpath(candidate)
+    return None
+
+
+def _nrfutil_environment(executable):
+    """Environment in which nrfutil offers the mcu-manager plugin, or None.
+
+    The nRF Connect SDK toolchain points NRFUTIL_HOME at a home that holds
+    its device plugin only. Without that variable nrfutil falls back to the
+    user's own home, where mcu-manager may already be installed.
+    """
+    probe = [executable, "mcu-manager", "serial", "image-upload", "--help"]
+    without = {key: value for key, value in os.environ.items()
+               if key != "NRFUTIL_HOME"}
+    for env in (os.environ, without):
+        try:
+            subprocess.check_call(probe, env=env, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL)
+            return env
+        except (OSError, subprocess.CalledProcessError):
+            continue
+    return None
+
+
+def run_nrfutil(nrfutil, arguments, env=None):
     """Run nrfutil as a console child; kill it and abort on Ctrl+C.
 
     The wait is a poll loop rather than Popen.wait(): a blocking wait is
@@ -233,7 +330,7 @@ def run_nrfutil(nrfutil, arguments):
     and nrfutil would keep transferring meanwhile.
     """
     print("Running: %s %s" % (nrfutil, " ".join(arguments)))
-    child = subprocess.Popen([nrfutil] + arguments)
+    child = subprocess.Popen([nrfutil] + arguments, env=env)
     try:
         while True:
             returncode = child.poll()
@@ -249,8 +346,13 @@ def main():
     parser = argparse.ArgumentParser(
         description="Upload a signed MCUboot image over USB CDC ACM via "
                     "nrfutil mcu-manager serial recovery")
-    parser.add_argument("--nrfutil", required=True,
-                        help="Path to the nrfutil executable")
+    parser.add_argument("build_dir", nargs="?",
+                        help="west build directory of the application image; "
+                             "west flash passes it, and the image package "
+                             "is looked up in it unless --firmware is given")
+    parser.add_argument("--nrfutil", default=None,
+                        help="Path to the nrfutil executable (default: "
+                             "nrfutil from PATH)")
     parser.add_argument("--app-vidpid", required=True,
                         help="App CDC VID:PID (e.g. 2886:8013)")
     parser.add_argument("--loader-vidpid", required=True, nargs="+",
@@ -259,36 +361,89 @@ def main():
     parser.add_argument("--port", default=None,
                         help="Explicit upload port (upload_port / "
                              "--upload-port); its role is detected by VID:PID")
-    parser.add_argument("--firmware", required=True,
-                        help="Path to the signed firmware image")
+    parser.add_argument("--firmware", default=None,
+                        help="Path to the signed firmware image (default: "
+                             "dfu_application.zip in the build directory)")
     parser.add_argument("--upload-timeout", type=int, default=UPLOAD_TIMEOUT,
                         help="nrfutil image-upload timeout in seconds "
                              "(default %d)" % UPLOAD_TIMEOUT)
     parser.add_argument("--reset-timeout", type=int, default=RESET_TIMEOUT,
                         help="nrfutil reset timeout in seconds "
                              "(default %d)" % RESET_TIMEOUT)
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Only name the image and the tool; touch no port "
+                             "(west flash --dry-run)")
+    # west hands its own options down to the runner. The upload replaces the
+    # application slot and the loader resets the board afterwards, so --erase
+    # and --reset ask for nothing more.
+    parser.add_argument("--dev-id", "-i", action="append", dest="dev_ids",
+                        metavar="USB_SERIAL",
+                        help="USB serial number of the board to flash; may be "
+                             "given more than once")
+    parser.add_argument("--erase", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--reset", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--recover", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+
+    if args.recover:
+        sys.stderr.write("Error: --recover needs a debug probe; USB DFU "
+                         "cannot unlock a device.\n")
+        return 1
+    DEV_IDS[:] = [dev_id.lower() for dev_id in args.dev_ids or []]
+
+    if args.build_dir:
+        reason = _skip_reason(args.build_dir)
+        if reason:
+            print("%s: %s. Nothing to do." % (args.build_dir, reason))
+            return 0
+
+    firmware = args.firmware or _find_firmware(args.build_dir)
+    if not firmware:
+        sys.stderr.write(
+            "Error: no signed application package (dfu_application.zip) in "
+            "%s. This board boots through its MCUboot firmware loader: "
+            "`west build --sysbuild` produces one.\n"
+            % (args.build_dir or "the build directory"))
+        return 1
+    nrfutil = args.nrfutil or shutil.which("nrfutil")
+    if not nrfutil:
+        sys.stderr.write("Error: nrfutil was not found on PATH. Install "
+                         "Nordic nRF Util (nrfutil), or pass its path with "
+                         "--nrfutil.\n")
+        return 1
+    # An explicit path comes from a caller that has already checked it.
+    nrfutil_env = os.environ if args.nrfutil else _nrfutil_environment(nrfutil)
+    if nrfutil_env is None:
+        sys.stderr.write("Error: %s has no mcu-manager plugin. Install it: "
+                         "`nrfutil install mcu-manager`.\n" % nrfutil)
+        return 1
+
+    if args.dry_run:
+        print("Would ask the application to reboot into the DFU loader "
+              "through its CDC ACM port, then upload\n  %s\nwith %s."
+              % (firmware, nrfutil))
+        return 0
 
     port = resolve_upload_port(args.app_vidpid, args.loader_vidpids,
                                args.port or None)
     if not port:
         return 1
 
-    returncode = run_nrfutil(args.nrfutil, [
+    returncode = run_nrfutil(nrfutil, [
         "mcu-manager", "serial", "image-upload",
         "--serial-port", port,
         "--timeout", str(args.upload_timeout),
-        "--firmware", args.firmware,
-    ])
+        "--firmware", firmware,
+    ], env=nrfutil_env)
     if returncode != 0:
         return returncode
 
     print("Resetting device...")
-    returncode = run_nrfutil(args.nrfutil, [
+    returncode = run_nrfutil(nrfutil, [
         "mcu-manager", "serial", "reset",
         "--serial-port", port,
         "--timeout", str(args.reset_timeout),
-    ])
+    ], env=nrfutil_env)
     return returncode
 
 
