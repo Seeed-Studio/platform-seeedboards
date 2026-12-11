@@ -8,8 +8,7 @@ upload-port autodetect (issue #132), and another platform's install
 sitting next to ours.
 
 The repo root goes on sys.path appended — never inserted — so the top-level
-platform.py cannot shadow the stdlib platform module (see
-test_family_esp_debug_tools.py for the shadowing hazard).
+platform.py cannot shadow the stdlib platform module.
 """
 
 import pathlib
