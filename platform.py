@@ -64,7 +64,6 @@ class SeeedstudioPlatform(PlatformBase):
             result = super().configure_default_packages(variables, targets)
 
         return result
-
     def get_zephyr_board_name(self, board_name):
         """Return the Zephyr board.name (e.g. 'xiao_stm32c5') for a PIO board id.
 
