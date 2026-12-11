@@ -307,6 +307,36 @@
       "type": "framework",
       "optional": true,
       "version": "https://files.seeedstudio.com/arduino/platformio/framework-arduino-silabs-3.0.0.zip"
+    },
+    "framework-arduino-openwch-ch32": {
+      "type": "framework",
+      "optional": true,
+      "owner": "platformio",
+      "version": "https://github.com/openwch/arduino_core_ch32.git#15899f6c6a43904024299a1094974b7450dae146"
+    },
+    "toolchain-riscv": {
+      "type": "toolchain",
+      "optional": true,
+      "owner": "platformio",
+      "version": "https://github.com/Community-PIO-CH32V/toolchain-riscv-windows.git"
+    },
+    "tool-openocd-riscv-wch": {
+      "type": "uploader",
+      "optional": true,
+      "owner": "community-ch32v",
+      "version": "~2.1100.260228"
+    },
+    "tool-wchisp": {
+      "type": "uploader",
+      "optional": true,
+      "owner": "community-ch32v",
+      "version": "~0.23.240914"
+    },
+    "tool-minichlink": {
+      "type": "uploader",
+      "optional": true,
+      "owner": "community-ch32v",
+      "version": "https://github.com/Community-PIO-CH32V/tool-minichlink.git"
     }
   }
 }

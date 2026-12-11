@@ -36,6 +36,11 @@ def local_platform_spec() -> str:
 def find_platformio_projects(examples_dir: Path) -> list[Path]:
     projects: list[Path] = []
     for ini_path in examples_dir.rglob("platformio.ini"):
+        # Skip dot-directories (editor/tool worktrees like .kilo): they
+        # hold nested copies of real examples and are never examples
+        # themselves.
+        if any(part.startswith(".") for part in ini_path.relative_to(examples_dir).parts[:-1]):
+            continue
         if ini_path.is_file():
             projects.append(ini_path.parent)
     return sorted(set(projects))

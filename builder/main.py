@@ -18,6 +18,10 @@ from SCons.Script import DefaultEnvironment
 
 env = DefaultEnvironment()
 board = env.BoardConfig()
+if "ch32" in board.id:
+    print("board id is ch32,will call board_build/ch32/ch32_build.py")
+    env.SConscript("board_build/ch32/ch32_build.py", exports="env")
+
 if "esp32" in board.id:
     print("board id is seeed-xiao-esp32,will call board_build/esp/esp_build.py")
     env.SConscript("board_build/esp/esp_build.py", exports="env")
