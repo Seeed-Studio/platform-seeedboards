@@ -24,7 +24,7 @@ projects build, and it outlives the build that needed it.
   `platform_packages` range outranks the pin and resolves a newer Zephyr
   than the fixes are written for.
 - Every edit to an installed file goes through `FrameworkLease`
-  (`builder/frameworks/zephyr_lease.py`): the package is locked for the
+  (`builder/frameworks/zephyr/lease.py`): the package is locked for the
   build process, the installed copy of each file is saved under
   `<package>/.seeed/saved/`, and everything is put back when the process
   exits. This covers the `platformio-build.py` compatibility patches, the
@@ -90,9 +90,9 @@ projects build, and it outlives the build that needed it.
 
 ## Related files
 
-- `builder/frameworks/zephyr_lease.py`, `builder/frameworks/zephyr.py`,
-  `builder/frameworks/zephyr_fixes.py`, `builder/frameworks/zephyr_patch.py`,
-  `builder/frameworks/zephyr_override.py`
+- `builder/frameworks/zephyr/lease.py`, `builder/frameworks/zephyr/main.py`,
+  `builder/frameworks/zephyr/fixes.py`, `builder/frameworks/zephyr/patch.py`,
+  `builder/frameworks/zephyr/override.py`
 - `scripts/ci/framework_digest.py`,
   `.github/workflows/build-zephyr-examples.yml`
 - `zephyr/README.md`, `zephyr/fixes.yml`
