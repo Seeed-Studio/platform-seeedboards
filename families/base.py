@@ -145,7 +145,7 @@ class ChipFamily:
     # declarative contract)
     # ------------------------------------------------------------------
 
-    def get_build_hooks(self, framework):
+    def get_build_hooks(self, framework, board=None):
         """Hooks (callables taking (env, board)) applied after the
         framework script has run."""
         return []

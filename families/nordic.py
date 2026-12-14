@@ -101,11 +101,6 @@ class NordicFamily(ChipFamily):
                             "package"] = "framework-arduino-mbed"
                         # needed to build the ZIP file
                         platform.packages["tool-adafruit-nrfutil"]["optional"] = False
-                        # family-owned fork of the upstream mbed-core
-                        # script (builder/families/nordic/ documents
-                        # why it is not upstream yet)
-                        platform.frameworks["arduino"][
-                            "script"] = "builder/families/nordic/arduino-core-mbed.py"
 
             if "zephyr" in frameworks:
                 for p in platform.packages:
@@ -240,20 +235,26 @@ class NordicFamily(ChipFamily):
         return join(self.host_dir(), "builder", "families", "nordic", "build.py")
 
     def framework_script(self, platform, framework, board):
-        # mbed-BSP boards never reach the dispatcher hook path: their
-        # framework script is repointed at configure time (see the
-        # package matrix above). Adafruit-BSP boards load the upstream
-        # adafruit.py plus the hooks below; nRF54 boards are
-        # zephyr-only and declare no build.bsp.name.
+        # Adafruit-BSP boards load the upstream adafruit.py plus the
+        # hooks below; mbed-BSP boards load the family-owned fork
+        # arduino-core-mbed.py (builder/families/nordic/ documents why
+        # it is not upstream yet); nRF54 boards are zephyr-only and
+        # declare no build.bsp.name.
         if framework != "arduino":
             return None
-        if board.get("build.bsp.name", "") != "adafruit":
-            return None
-        return join(upstream_dir(self),
-                    "builder", "frameworks", "arduino", "adafruit.py")
+        bsp = board.get("build.bsp.name", "")
+        if bsp == "adafruit":
+            return join(upstream_dir(self),
+                        "builder", "frameworks", "arduino", "adafruit.py")
+        if bsp == "mbed":
+            return join(self.host_dir(), "builder", "families", "nordic",
+                        "arduino-core-mbed.py")
+        return None
 
-    def get_build_hooks(self, framework):
+    def get_build_hooks(self, framework, board=None):
         if framework != "arduino":
+            return []
+        if board is not None and board.get("build.bsp.name", "") != "adafruit":
             return []
         # builder/ is not a package: the hooks module comes into reach
         # the same way builder/frameworks/zephyr.py reaches zephyr_fixes

@@ -45,5 +45,5 @@ if script:
     print("board %s: family '%s' arduino -> %s"
           % (board.id, family.family_ids[0], script))
     run_with_upstream_proxy(family, env, script)
-    for hook in family.get_build_hooks("arduino"):
+    for hook in family.get_build_hooks("arduino", board):
         hook(env, board)

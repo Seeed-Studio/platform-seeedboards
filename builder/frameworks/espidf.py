@@ -50,5 +50,5 @@ if script:
     print("board %s: family '%s' espidf -> %s"
           % (board.id, family.family_ids[0], script))
     run_with_upstream_proxy(family, env, script)
-    for hook in family.get_build_hooks("espidf"):
+    for hook in family.get_build_hooks("espidf", board):
         hook(env, board)
