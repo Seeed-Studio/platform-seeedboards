@@ -37,18 +37,13 @@ board = env.BoardConfig()
 # deletes __file__ in SConscript frames, so host paths below come from
 # family.host_dir() only.
 from families import resolve_board_family
+from families.upstream import run_with_upstream_proxy
 
 family = resolve_board_family(board, board.id)
 script = family.framework_script(platform, "arduino", board)
 if script:
     print("board %s: family '%s' arduino -> %s"
           % (board.id, family.family_ids[0], script))
-    wrap = getattr(family, "wrap_platform", None)
-    restore = wrap(platform, env) if wrap else None
-    try:
-        env.SConscript(script, exports="env")
-    finally:
-        if wrap and restore:
-            env.PioPlatform = restore
+    run_with_upstream_proxy(family, env, script)
     for hook in family.get_build_hooks("arduino"):
         hook(env, board)

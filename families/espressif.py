@@ -33,6 +33,7 @@ from os.path import dirname, join
 from pathlib import Path
 
 from .base import ChipFamily
+from .upstream import ensure_upstream, upstream_dir
 
 
 def _iter_required_esp_tools(platform):
@@ -86,7 +87,7 @@ class Esp32Family(ChipFamily):
     # (each depends on an upstream implementation detail — re-audit this
     # list when the lock moves):
     #   1. UpstreamPlatformProxy   — upstream locates its companion
-    #      modules via env.PioPlatform().get_dir()
+    #      modules via env.PioPlatform().get_dir() (families/upstream.py)
     #   2. setup_python_env        — upstream main.py calls it on the
     #      host platform object
     #   3. _expand_stub_tools_via_upstream — upstream platform exposes
@@ -213,8 +214,8 @@ class Esp32Family(ChipFamily):
                     platform.packages[name]["optional"] = False
         # Every ESP32 build runs the upstream builder skeleton, so ensure
         # the locked checkout is present unconditionally (see
-        # _ensure_upstream_platform).
-        self._ensure_upstream_platform(platform)
+        # families/upstream.py).
+        ensure_upstream(self)
         self.seed_penv_deps()
         if "espidf" in variables.get("pioframework", []):
             self._ensure_idf_uv()
@@ -393,8 +394,8 @@ class Esp32Family(ChipFamily):
         if not stub_names:
             return False
 
-        upstream_dir = self._upstream_platform_dir()
-        if not os.path.isfile(join(upstream_dir, "platform.json")):
+        target_dir = upstream_dir(self)
+        if not os.path.isfile(join(target_dir, "platform.json")):
             print("Warning: upstream '%s' platform not installed; cannot "
                   "expand stub packages: %s"
                   % (self.upstream_platform, ", ".join(stub_names)))
@@ -402,7 +403,7 @@ class Esp32Family(ChipFamily):
 
         try:
             from platformio.platform.factory import PlatformFactory
-            upstream = PlatformFactory.new(upstream_dir)
+            upstream = PlatformFactory.new(target_dir)
             for name in stub_names:
                 if name not in upstream.packages:
                     print("Warning: upstream platform does not declare "
@@ -433,8 +434,8 @@ class Esp32Family(ChipFamily):
         was an official-v6.9.0-era copy of the same file;
         this returns to the upstream mainline. Host-side expectations
         the upstream builder has of its platform object are adapted by
-        wrap_platform (base) / setup_python_env below."""
-        return join(self._upstream_platform_dir(), "builder", "main.py")
+        families/upstream.py / setup_python_env below."""
+        return join(upstream_dir(self), "builder", "main.py")
 
     def setup_python_env(self, platform, env):
         """Host adapter for the upstream builder's
@@ -629,7 +630,7 @@ class Esp32Family(ChipFamily):
         """Read the installed upstream python_deps declaration (ast
         only, never executed — see _parse_python_deps)."""
         try:
-            with open(join(self._upstream_platform_dir(),
+            with open(join(upstream_dir(self),
                            "builder", "penv_setup.py"),
                       encoding="utf-8") as fp:
                 deps = _parse_python_deps(fp.read())
@@ -643,12 +644,10 @@ class Esp32Family(ChipFamily):
     def framework_script(self, platform, framework, board):
         """Both ESP32 frameworks load upstream pioarduino scripts
         (platform espressif32, locked by upstream_version, installed into
-        the platforms dir by _ensure_upstream_platform) — no local
-        copies."""
+        our upstream pool by families/upstream.py) — no local copies."""
         if framework not in ("arduino", "espidf"):
             return None
-        upstream_dir = self._upstream_platform_dir()
-        script = join(upstream_dir, "builder", "frameworks", framework + ".py")
+        script = join(upstream_dir(self), "builder", "frameworks", framework + ".py")
         if not os.path.isfile(script):
             sys.stderr.write(
                 "Error: ESP32 %s builds require the upstream '%s' "

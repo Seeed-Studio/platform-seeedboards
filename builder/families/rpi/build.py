@@ -38,12 +38,13 @@ from SCons.Script import Import
 Import("env")
 
 from families import resolve_board_family  # noqa: E402  (sys.path: host platform dir)
+from families.upstream import upstream_dir  # noqa: E402
 
 
 board = env.BoardConfig()
 family = resolve_board_family(board, env.get("BOARD", ""))
 
-env.SConscript(join(family._upstream_platform_dir(), "builder", "main.py"),
+env.SConscript(join(upstream_dir(family), "builder", "main.py"),
                exports="env")
 
 # PATH heal for the upstream bare tool names ("picotool" in

@@ -28,6 +28,7 @@ import sys
 from os.path import join
 
 from .base import ChipFamily
+from .upstream import ensure_upstream, upstream_dir
 
 IS_WINDOWS = sys.platform.startswith("win")
 
@@ -191,7 +192,7 @@ class RpiFamily(ChipFamily):
 
         # Every rpi build runs the upstream builder skeleton; make sure
         # the locked checkout is present.
-        self._ensure_upstream_platform(platform)
+        ensure_upstream(self)
 
     # -- debug -----------------------------------------------------------
 
@@ -305,5 +306,5 @@ class RpiFamily(ChipFamily):
         # branch is upstream's, for build.core == "arduino".
         if framework != "arduino":
             return None
-        return join(self._upstream_platform_dir(),
+        return join(upstream_dir(self),
                     "builder", "frameworks", "arduino", "arduino.py")

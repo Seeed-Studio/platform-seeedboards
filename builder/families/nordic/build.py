@@ -41,6 +41,7 @@ from SCons.Script import Import
 Import("env")
 
 from families import resolve_board_family  # noqa: E402  (sys.path: host platform dir)
+from families.upstream import upstream_dir  # noqa: E402
 
 
 board = env.BoardConfig()
@@ -60,7 +61,7 @@ if takeover:
     takeover.configure(env, platform, board)
     env.Replace(UPLOAD_PROTOCOL="custom")
 
-env.SConscript(join(family._upstream_platform_dir(), "builder", "main.py"),
+env.SConscript(join(upstream_dir(family), "builder", "main.py"),
                exports="env")
 
 if takeover:

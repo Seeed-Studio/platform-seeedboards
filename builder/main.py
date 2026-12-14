@@ -26,6 +26,7 @@ if platform.get_dir() not in sys.path:
     # tail-append only: the repo root must never shadow stdlib `platform`
     sys.path.append(platform.get_dir())
 from families import resolve_board_family
+from families.upstream import run_with_upstream_proxy
 
 # Zero-string routing: the board manifest's build.chip_family selects the
 # family; the family owns which board-level build script runs (a local
@@ -35,10 +36,4 @@ script = family.build_script(platform, board)
 if script:
     print("board %s: family '%s' -> %s"
           % (board.id, family.family_ids[0], script))
-    wrap = getattr(family, "wrap_platform", None)
-    restore = wrap(platform, env) if wrap else None
-    try:
-        env.SConscript(script, exports="env")
-    finally:
-        if wrap and restore:
-            env.PioPlatform = restore
+    run_with_upstream_proxy(family, env, script)

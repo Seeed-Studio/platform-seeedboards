@@ -34,6 +34,7 @@ import sys
 from os.path import join
 
 from .base import ChipFamily
+from .upstream import ensure_upstream, upstream_dir
 
 IS_WINDOWS = sys.platform.startswith("win")
 
@@ -42,8 +43,8 @@ class RenesasFamily(ChipFamily):
     family_ids = ("renesas",)
 
     # v1.9.0. The migration guide named the tag object 34112f8; the pin
-    # is the commit it points at because _upstream_matches_lock's
-    # rev-parse fallback compares HEAD against this SHA.
+    # is the commit it points at because the lock check in
+    # families/upstream.py compares the checkout's HEAD against this SHA.
     upstream_platform = "renesas-ra"
     upstream_version = (
         "https://github.com/platformio/platform-renesas-ra.git"
@@ -87,7 +88,7 @@ class RenesasFamily(ChipFamily):
 
         # Every renesas build runs the upstream builder skeleton; make
         # sure the locked checkout is present.
-        self._ensure_upstream_platform(platform)
+        ensure_upstream(self)
 
     # -- debug -----------------------------------------------------------
 
@@ -213,5 +214,5 @@ class RenesasFamily(ChipFamily):
         # portenta_c33 branch and a stray debug print).
         if framework != "arduino":
             return None
-        return join(self._upstream_platform_dir(),
+        return join(upstream_dir(self),
                     "builder", "frameworks", "arduino.py")
