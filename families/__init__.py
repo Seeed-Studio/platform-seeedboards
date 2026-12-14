@@ -14,16 +14,23 @@
 
 """Chip family registry.
 
-Importing a family module registers its ChipFamily subclass (via
-__init_subclass__). Adding a family = one new module under families/ plus
-one import line below.
+Family IDs are declared statically below and their modules are imported
+lazily on first ChipFamily.get() / resolve(), so callers that only need
+the set of valid family IDs (e.g. scripts/ci/verify_board_manifests.py)
+never import family runtime modules. Adding a family = one new module
+under families/ plus one entry in FAMILY_MODULES below.
 """
 
 from .base import ChipFamily, FamilyResolutionError, resolve_board_family  # noqa: F401
-from . import espressif  # noqa: F401
-from . import nordic  # noqa: F401
-from . import stm32  # noqa: F401
-from . import samd  # noqa: F401
-from . import rpi  # noqa: F401
-from . import renesas  # noqa: F401
-from . import siliconlab  # noqa: F401
+
+FAMILY_MODULES = {
+    "esp32": "families.espressif",
+    "nrf": "families.nordic",
+    "stm32": "families.stm32",
+    "samd": "families.samd",
+    "rpi": "families.rpi",
+    "renesas": "families.renesas",
+    "siliconlab": "families.siliconlab",
+}
+
+ChipFamily.register_modules(FAMILY_MODULES)

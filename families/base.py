@@ -20,8 +20,10 @@ Contract:
   intentionally no board-id substring fallback: an unknown or missing value
   fails loudly with the list of valid values and the file to fix.
 - Registering a family = adding one module under ``families/`` plus one
-  import line in ``families/__init__.py``; ``__init_subclass__`` registers
-  the class at import time.
+  entry in ``families/__init__.py``'s ``FAMILY_MODULES`` table. Modules
+  are imported lazily on first ``ChipFamily.get()`` / ``resolve()``;
+  ``registered_ids()`` reads only the static table without importing any
+  family module.
 - The packages dict on the platform instance is global across families.
   A family must never drop another family's packages; use ``drop_package``
   which asserts ownership via ``owned_packages``.
@@ -30,6 +32,7 @@ Contract:
   resolution, and SCons proxy wrapping live in ``families/upstream.py``.
 """
 
+import importlib
 import sys
 from os.path import abspath, dirname
 
@@ -58,7 +61,8 @@ class ChipFamily:
     # Packages this family owns and may drop from the shared packages dict.
     owned_packages = ()
 
-    _registry = {}  # family id -> class
+    _registry = {}  # family id -> class (loaded)
+    _loaders = {}  # family id -> module path (lazy)
     _instances = {}  # class -> singleton instance
 
     def __init_subclass__(cls, **kwargs):
@@ -81,16 +85,37 @@ class ChipFamily:
     # ------------------------------------------------------------------
 
     @classmethod
+    def register_modules(cls, mapping):
+        """Declare lazy family_id -> module_name entries without importing
+        the family modules up front."""
+        for family_id, module_name in mapping.items():
+            existing = cls._loaders.get(family_id)
+            if existing is not None and existing != module_name:
+                raise RuntimeError(
+                    "duplicate lazy family id '%s' mapped to %s and %s"
+                    % (family_id, existing, module_name)
+                )
+            cls._loaders[family_id] = module_name
+
+    @classmethod
     def get(cls, family_id):
         """Return the family instance for a canonical or alias id."""
-        try:
-            family_cls = cls._registry[family_id]
-        except KeyError:
-            valid = ", ".join(sorted(cls._registry))
-            raise FamilyResolutionError(
-                "unknown build.chip_family '%s'; valid values: %s"
-                % (family_id, valid)
-            )
+        family_cls = cls._registry.get(family_id)
+        if family_cls is None:
+            module_name = cls._loaders.get(family_id)
+            if module_name is None:
+                valid = ", ".join(cls.registered_ids())
+                raise FamilyResolutionError(
+                    "unknown build.chip_family '%s'; valid values: %s"
+                    % (family_id, valid)
+                )
+            importlib.import_module(module_name)
+            family_cls = cls._registry.get(family_id)
+            if family_cls is None:
+                raise RuntimeError(
+                    "module '%s' did not register family id '%s'"
+                    % (module_name, family_id)
+                )
         if family_cls not in cls._instances:
             cls._instances[family_cls] = family_cls()
         return cls._instances[family_cls]
@@ -107,13 +132,13 @@ class ChipFamily:
                 "board '%s' has no build.chip_family in boards/%s.json; "
                 "add it to the \"build\" section (e.g. \"chip_family\": "
                 "\"nrf\"). Valid values: %s"
-                % (board_id, board_id, ", ".join(sorted(cls._registry)))
+                % (board_id, board_id, ", ".join(cls.registered_ids()))
             )
         return cls.get(family_id)
 
     @classmethod
     def registered_ids(cls):
-        return tuple(sorted(cls._registry))
+        return tuple(sorted(set(cls._registry) | set(cls._loaders)))
 
     # ------------------------------------------------------------------
     # Handbook interface (defaults; families override as they adopt the
