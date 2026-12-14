@@ -42,6 +42,18 @@ IS_WINDOWS = sys.platform.startswith("win")
 class RenesasFamily(ChipFamily):
     family_ids = ("renesas",)
 
+    # Upstream assumptions (re-audit when bumping upstream_version):
+    #   1. UpstreamPlatformProxy  — upstream locates companion scripts via
+    #      env.PioPlatform().get_dir() (families/upstream.py)
+    #   2. "custom" passthrough   — builder/main.py keeps `upload_protocol ==
+    #      "custom"`, ElfToHex, and `upload` / `buildprog` aliases for pyocd
+    #      takeover (builder/families/renesas/{build,upload}.py)
+    #   3. sam-ba branch          — main.py registers BeforeUpload and uses
+    #      $UPLOADER / $UPLOADERFLAGS / $UPLOADCMD, replaced post-SConscript
+    #      by graft_sam_ba_hardening()
+    #   4. Arduino framework      — builder/frameworks/arduino.py resolves
+    #      package "framework-arduinorenesas-uno"
+    #
     # v1.9.0. The migration guide named the tag object 34112f8; the pin
     # is the commit it points at because the lock check in
     # families/upstream.py compares the checkout's HEAD against this SHA.

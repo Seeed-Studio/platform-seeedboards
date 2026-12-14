@@ -40,6 +40,17 @@ class NordicFamily(ChipFamily):
     family_ids = ("nrf",)
     owned_packages = ("tool-nrfjprog", "tool-jlink")
 
+    # Upstream assumptions (re-audit when bumping upstream_version):
+    #   1. UpstreamPlatformProxy  — upstream locates companion scripts via
+    #      env.PioPlatform().get_dir() (families/upstream.py)
+    #   2. "custom" passthrough   — builder/main.py keeps `upload_protocol ==
+    #      "custom"` (VerboseAction("$UPLOADCMD")) and `upload` / `buildprog`
+    #      aliases (builder/families/nordic/{build,upload}.py)
+    #   3. Builders & env vars    — main.py defines ElfToBin / SignBin and
+    #      adafruit BSP sets DFUBOOTHEX / BOOT_SETTING_ADDR
+    #   4. Arduino adafruit.py    — path builder/frameworks/arduino/adafruit.py
+    #      and LINKFLAGS wrap flags (-Wl,--wrap=realloc/calloc) filtered by
+    #      builder/families/nordic/arduino_hooks.py
     upstream_platform = "nordicnrf52"
     upstream_version = (
         "https://github.com/platformio/platform-nordicnrf52.git"

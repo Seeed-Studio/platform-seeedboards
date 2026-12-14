@@ -41,6 +41,16 @@ IS_WINDOWS = sys.platform.startswith("win")
 class SamdFamily(ChipFamily):
     family_ids = ("samd",)
 
+    # Upstream assumptions (re-audit when bumping upstream_version):
+    #   1. UpstreamPlatformProxy  — upstream locates companion scripts via
+    #      env.PioPlatform().get_dir() (families/upstream.py)
+    #   2. sam-ba branch          — builder/main.py uses $UPLOADER /
+    #      $UPLOADERFLAGS / $UPLOADCMD and ends non-samd51 UPLOADERFLAGS
+    #      with ["-U", "true"|"false"], normalized post-SConscript by
+    #      _graft_bossac_hardening() in builder/families/samd/build.py
+    #   3. Arduino framework      — builder/frameworks/arduino.py dispatches
+    #      on build.system to arduino/arduino-samd.py and resolves
+    #      framework-arduino-samd-seeed / framework-cmsis / framework-cmsis-atmel
     upstream_platform = "atmelsam"
     upstream_version = (
         "https://github.com/platformio/platform-atmelsam.git"

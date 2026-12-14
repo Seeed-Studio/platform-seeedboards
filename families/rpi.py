@@ -104,6 +104,16 @@ class RpiFamily(ChipFamily):
     family_ids = ("rpi",)
     owned_packages = ("toolchain-rp2040-earlephilhower", "tool-jlink")
 
+    # Upstream assumptions (re-audit when bumping upstream_version):
+    #   1. UpstreamPlatformProxy  — upstream locates companion scripts via
+    #      env.PioPlatform().get_dir() (families/upstream.py)
+    #   2. Bare tool invocation   — builder/main.py invokes bare "picotool"
+    #      (generate_uf2) and "openocd" (debug upload), healed via PATH
+    #      prepend in builder/families/rpi/build.py
+    #   3. Package names          — main.py and builder/frameworks/arduino/
+    #      arduino.py look up tool-picotool-rp2040-earlephilhower,
+    #      tool-openocd-rp2040-earlephilhower, and framework-arduinopico
+    #
     # Personal fork: the official platformio/platform-raspberrypi is an
     # mbed-only shell (no earlephilhower core, no RP2350, no XIAO); the
     # real upstream is maxgerhardt's develop line. Locked at the fork
