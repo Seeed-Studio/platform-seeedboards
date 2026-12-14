@@ -40,8 +40,8 @@
 
 /*
  * USB firmware-loader boot-mode retention register, identical to the
- * XIAO nRF54LM20B scheme: the xiao_dfu_reset module raises this bit to ask
- * MCUboot to chain the slot1 USB MCUmgr loader after the 1200-bps touch.
+ * XIAO nRF54LM20B scheme: the board's 1200-bps DFU trigger (CDC_TOUCH_DFU)
+ * raises this bit to ask MCUboot to chain the slot1 USB MCUmgr loader.
  */
 &gpregret1 {
 	status = "okay";
