@@ -15,7 +15,7 @@
 """Raspberry Pi RP2040/RP2350 chip family.
 
 Owns the package matrix (per-OS earlephilhower toolchain URLs, core
-selection, J-Link trimming) and the default debug-tools table, inlined
+selection) and the default debug-tools table, inlined
 from the retired platform_cfg/rpi_cfg.py, plus the upstream builder
 lock: the board-level skeleton is the maxgerhardt/platform-raspberrypi
 builder/main.py (official platformio/platform-raspberrypi is an mbed
@@ -102,7 +102,7 @@ EARLE_PICOTOOL = {
 
 class RpiFamily(ChipFamily):
     family_ids = ("rpi",)
-    owned_packages = ("toolchain-rp2040-earlephilhower", "tool-jlink")
+    owned_packages = ("toolchain-rp2040-earlephilhower",)
 
     # Upstream assumptions (re-audit when bumping upstream_version):
     #   1. UpstreamPlatformProxy  — upstream locates companion scripts via
@@ -185,20 +185,6 @@ class RpiFamily(ChipFamily):
         if "buildfs" in targets:
             platform.packages[
                 "tool-mklittlefs-rp2040-earlephilhower"]["optional"] = False
-
-        # configure J-LINK tool
-        jlink_conds = [
-            "jlink" in variables.get(option, "")
-            for option in ("upload_protocol", "debug_tool")
-        ]
-        if variables.get("board"):
-            board_config = platform.board_config(variables.get("board"))
-            jlink_conds.extend([
-                "jlink" in board_config.get(key, "")
-                for key in ("debug.default_tools", "upload.protocol")
-            ])
-        if not any(jlink_conds):
-            self.drop_package(platform, "tool-jlink")
 
         # Every rpi build runs the upstream builder skeleton; make sure
         # the locked checkout is present.

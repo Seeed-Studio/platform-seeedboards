@@ -38,7 +38,7 @@ IS_WINDOWS = sys.platform.startswith("win")
 
 class Stm32Family(ChipFamily):
     family_ids = ("stm32",)
-    owned_packages = ("tool-jlink",)
+    owned_packages = ()
 
     # -- package matrix --------------------------------------------------
 
@@ -59,19 +59,6 @@ class Stm32Family(ChipFamily):
                 )
                 if not IS_WINDOWS:
                     platform.packages["tool-gperf"]["optional"] = False
-
-        jlink_requested = any(
-            "jlink" in variables.get(option, "")
-            for option in ("upload_protocol", "debug_tool")
-        )
-        if board:
-            board_config = platform.board_config(board)
-            jlink_requested = jlink_requested or any(
-                "jlink" in board_config.get(key, "")
-                for key in ("debug.default_tools", "upload.protocol")
-            )
-        if not jlink_requested and "tool-jlink" in platform.packages:
-            self.drop_package(platform, "tool-jlink")
 
     # -- debug -----------------------------------------------------------
 

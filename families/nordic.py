@@ -38,7 +38,7 @@ IS_WINDOWS = sys.platform.startswith("win")
 
 class NordicFamily(ChipFamily):
     family_ids = ("nrf",)
-    owned_packages = ("tool-nrfjprog", "tool-jlink")
+    owned_packages = ("tool-nrfjprog",)
 
     # Upstream assumptions (re-audit when bumping upstream_version):
     #   1. UpstreamPlatformProxy  — upstream locates companion scripts via
@@ -119,20 +119,6 @@ class NordicFamily(ChipFamily):
         elif (upload_protocol and upload_protocol != "nrfjprog"
                 and "tool-nrfjprog" in platform.packages):
             del platform.packages["tool-nrfjprog"]
-
-        # configure J-LINK tool
-        jlink_conds = [
-            "jlink" in variables.get(option, "")
-            for option in ("upload_protocol", "debug_tool")
-        ]
-        if board:
-            board_config = platform.board_config(board)
-            jlink_conds.extend([
-                "jlink" in board_config.get(key, "")
-                for key in ("debug.default_tools", "upload.protocol")
-            ])
-        if not any(jlink_conds):
-            self.drop_package(platform, "tool-jlink")
 
         # Every nrf build (arduino, zephyr, bare) runs the upstream
         # builder skeleton; make sure the locked checkout is present.
