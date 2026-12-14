@@ -66,6 +66,7 @@ class NordicFamily(ChipFamily):
             if "arduino" in frameworks:
                 board_config = platform.board_config(board)
                 if (board_config.get("build.mcu", "") or "").startswith("nrf52"):
+                    platform.packages["tool-sreccat"]["optional"] = False
                     bsp = board_config.get("build.bsp.name", "")
                     if bsp not in ("adafruit", "mbed"):
                         sys.stderr.write(

@@ -179,6 +179,7 @@ class Esp32Family(ChipFamily):
         _mark_required("framework-arduinoespressif32-libs")
         _mark_required("esp32-arduino-libs")
         _mark_required("tool-esptoolpy")
+        _mark_required("tool-esp_install")
 
         # Make tool-xtensa-esp-elf-gdb and tool-riscv32-esp-elf-gdb required
         for gdb_package in ("tool-xtensa-esp-elf-gdb", "tool-riscv32-esp-elf-gdb"):

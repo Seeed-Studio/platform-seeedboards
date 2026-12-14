@@ -101,7 +101,7 @@
     },
     "tool-esp_install": {
       "type": "tool",
-      "optional": false,
+      "optional": true,
       "owner": "seeedstudio",
       "package-version": "5.3.4",
       "version": "https://files.seeedstudio.com/arduino/platformio/esp_install-v5.3.4.zip"
@@ -269,6 +269,7 @@
       "version": "~1.90702.0"
     },
     "tool-sreccat": {
+      "optional": true,
       "owner": "platformio",
       "version": "~1.164.0"
     },
