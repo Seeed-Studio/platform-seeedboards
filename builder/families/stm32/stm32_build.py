@@ -42,17 +42,13 @@ env.Append(
             ),
             suffix=".hex",
         ),
-        "BinToUf2": Builder(
-            action=env.VerboseAction(
-                '"$PYTHONEXE" "%s" -i $SOURCES -b ${UF2_BASE_ADDR} '
-                '--family-id ${UF2_FAMILY_ID} -o $TARGET'
-                % join(platform.get_dir(), "builder", "tools", "uf2conv.py"),
-                "Building $TARGET",
-            ),
-            suffix=".uf2",
-        ),
     }
 )
+
+# builder/ is not a package: the shared UF2 wiring (builder/tools/
+# uf2_targets.py) comes into reach through its directory on sys.path.
+sys.path.insert(0, join(platform.get_dir(), "builder", "tools"))
+import uf2_targets  # noqa: E402
 
 upload_protocol = env.subst("$UPLOAD_PROTOCOL")
 if not env.get("PIOFRAMEWORK"):
@@ -88,48 +84,20 @@ target_size = env.AddPlatformTarget(
 )
 
 debug_tools = board.get("debug.tools", {})
-uf2_config = board.get("upload.uf2", {})
-if uf2_config or "uf2" in board.get("upload.protocols", []):
-    env.Replace(
-        UF2_BASE_ADDR=str(board.get("upload.offset_address", "0x08008000")),
-        UF2_FAMILY_ID=str(uf2_config.get("family_id", "0x00C5C5C5")),
-    )
+target_uf2 = None
+if uf2_targets.has_uf2(board):
     target_bin = env.ElfToBin(join("$BUILD_DIR", "${PROGNAME}"), target_elf)
-    target_uf2 = env.BinToUf2(join("$BUILD_DIR", "${PROGNAME}"), target_bin)
-    env.AddPlatformTarget(
-        "uf2", target_uf2, [], "Build UF2 Image", "Build UF2 image for UF2 bootloader upload"
-    )
+    target_uf2 = uf2_targets.add_image(env, board, target_bin, platform.get_dir())
     target_buildprog_sources.append(target_uf2)
-else:
-    target_uf2 = None
 
 target_buildprog = env.Alias("buildprog", target_buildprog_sources)
 
 if upload_protocol == "uf2":
-    tools_dir = join(platform.get_dir(), "builder", "tools")
-    volume_label = uf2_config.get("volume_label", "XIAOC5BOOT")
-    # The app CDC identity for uf2upload.py's strict port resolution: the
-    # board.c USB descriptor enumerates with the manifest hwids, so the
-    # 1200-bps touch can only ever reach this board.
-    hwids = board.get("build.hwids", [])
-    touch_vid = str(board.get("build.usb_vid", "") or (hwids[0][0] if hwids else ""))
-    touch_pid = str(board.get("build.usb_pid", "") or (hwids[0][1] if hwids else ""))
-    upload_cmd = (
-        '"$PYTHONEXE" "%s" "$SOURCE" --label %s --port "${UPLOAD_PORT}"'
-        % (join(tools_dir, "uf2upload.py"), volume_label)
+    env.Replace(
+        UPLOADCMD=uf2_targets.upload_command(
+            env, board, platform.get_dir(), "$SOURCE"
+        )
     )
-    if touch_vid and touch_pid:
-        upload_cmd += " --vid %s --pid %s" % (touch_vid, touch_pid)
-    env.Replace(UPLOADCMD=upload_cmd)
-
-    # No env.AutodetectUploadPort() and no pre-action here: PlatformIO's
-    # generic finder can return a port that is not this board (observed
-    # handing an unrelated USB adapter to the touch with the board
-    # absent). uf2upload.py resolves the port itself, strictly by the
-    # manifest VID:PID (same scheme as the nRF54 uploader), and with no
-    # matching board CDC attached it touches nothing and just waits for
-    # the UF2 drive.
-
     env.AddPlatformTarget(
         "upload",
         target_uf2,

@@ -29,13 +29,13 @@ The XIAO CH32X035 deltas are applied around the upstream execution:
   arduino_hooks.py; the three hooks that finish the job run from
   families/ch32.py get_build_hooks);
 * a UF2 upload is rewritten into the upstream "custom" passthrough
-  before the upstream dispatch sees it: builder/tools/uf2upload.py
-  touches the board's CDC port at 1200 bps (strictly by VID:PID) and
-  copies the image to the XIAO035BOOT drive;
-* after it, the .uf2 is built from the .bin with builder/tools/
-  uf2conv.py (the uf2 target, part of a plain `pio run`), the USB
-  VID:PID descriptor patch runs on the .bin, and the upload alias is
-  attached to the .uf2.
+  before the upstream dispatch sees it: the shared UF2 wiring
+  (builder/tools/uf2_targets.py) points builder/tools/uf2upload.py at
+  the image - it touches the board's CDC port at 1200 bps (strictly by
+  VID:PID) and copies it to the XIAO035BOOT drive;
+* after it, the .uf2 is built from the upstream .bin (the uf2 target,
+  part of a plain `pio run`), the USB VID:PID descriptor patch runs on
+  the .bin, and the upload alias is attached to the .uf2.
 
 Neither the upstream file nor the framework package is modified.
 """
@@ -45,7 +45,7 @@ import subprocess
 import sys
 from os.path import join
 
-from SCons.Script import Builder, Import
+from SCons.Script import Import
 
 Import("env")
 
@@ -59,11 +59,13 @@ host_dir = family.host_dir()
 platform = env.PioPlatform()  # the UpstreamPlatformProxy while in here
 
 # builder/ is not a package: sibling modules come into reach the same
-# way builder/frameworks/zephyr.py reaches zephyr_fixes — this family's
-# builder dir on sys.path (SCons deletes __file__ in SConscript frames,
-# so the host path comes from family.host_dir()).
+# way builder/frameworks/zephyr.py reaches zephyr_fixes — their
+# directories on sys.path (SCons deletes __file__ in SConscript frames,
+# so the host paths come from family.host_dir()).
 sys.path.insert(0, join(host_dir, "builder", "families", "ch32"))
 import arduino_hooks  # noqa: E402
+sys.path.insert(0, join(host_dir, "builder", "tools"))
+import uf2_targets  # noqa: E402
 
 
 #
@@ -168,79 +170,6 @@ def _patch_usb_descriptor(target_bin):
     )
 
 
-def _configure_uf2_upload():
-    """Pre-set UPLOADCMD for the upstream "custom" passthrough. The app CDC
-    identity for uf2upload.py's strict port resolution is the same VID:PID
-    the descriptor patch writes into the binary, so the 1200-bps touch can
-    only ever reach this board.
-
-    No env.AutodetectUploadPort() and no pre-action: PlatformIO's generic
-    finder can return a port that is not this board (observed handing an
-    unrelated USB adapter to the touch with the board absent).
-    uf2upload.py resolves the port itself, strictly by the manifest
-    VID:PID (same scheme as the nRF54 uploader), and with no matching
-    board CDC attached - or with the CDC stack off (build.usb_cdc =
-    false, manual bootloader entry) - it touches nothing and just waits
-    for the UF2 drive."""
-    hwids = board.get("build.hwids", [])
-    touch_vid = str(board.get("build.usb_vid", "") or (hwids[0][0] if hwids else ""))
-    touch_pid = str(board.get("build.usb_pid", "") or (hwids[0][1] if hwids else ""))
-    upload_cmd = (
-        '"$PYTHONEXE" "%s" "%s" --label "%s" --port "${UPLOAD_PORT}"'
-        % (
-            join(host_dir, "builder", "tools", "uf2upload.py"),
-            # Not $SOURCE: the passthrough's source is the ELF the upstream
-            # skeleton registered; the file that goes to the drive is the
-            # .uf2. Left for the action to substitute: PROGNAME is still
-            # "program" here, the upstream skeleton sets it further down.
-            join("$BUILD_DIR", "${PROGNAME}.uf2"),
-            uf2_config.get("volume_label", "XIAO035BOOT"),
-        )
-    )
-    if touch_vid and touch_pid:
-        upload_cmd += " --vid %s --pid %s" % (touch_vid, touch_pid)
-    env.Replace(UPLOADCMD=upload_cmd)
-
-
-def _graft_uf2():
-    """The UF2 image chain the upstream skeleton does not have: bin -> .uf2
-    via builder/tools/uf2conv.py with the family id and app base from the
-    board manifest, part of the default build so a plain `pio run` produces
-    the drag-and-drop image."""
-    env.Replace(
-        UF2_BASE_ADDR=str(board.get("upload.offset_address", "0x4000")),
-        UF2_FAMILY_ID=str(uf2_config.get("family_id", "0x699B62EC")),
-    )
-    env.Append(
-        BUILDERS={
-            "BinToUf2": Builder(
-                action=env.VerboseAction(
-                    '"$PYTHONEXE" "%s" -i $SOURCES -b ${UF2_BASE_ADDR} '
-                    "--family-id ${UF2_FAMILY_ID} -o $TARGET"
-                    % join(host_dir, "builder", "tools", "uf2conv.py"),
-                    "Building $TARGET",
-                ),
-                suffix=".uf2",
-            ),
-        }
-    )
-    # The upstream ElfToBin() node: spelled the way the skeleton spells it
-    # (join("$BUILD_DIR", "${PROGNAME}") + the suffix), and a File node is
-    # unique per path, so this is the node it created.
-    target_bin = env.File(join("$BUILD_DIR", "${PROGNAME}.bin"))
-    _patch_usb_descriptor(target_bin)
-    target_uf2 = env.BinToUf2(join("$BUILD_DIR", "${PROGNAME}"), target_bin)
-    env.AddPlatformTarget(
-        "uf2", target_uf2, [], "Build UF2 Image",
-        "Build UF2 image for UF2 bootloader upload",
-    )
-    env.Depends(env.Alias("buildprog"), target_uf2)
-    env.Depends(env.Alias("nobuild"), target_uf2)
-    if uf2_upload:
-        env.Depends(env.Alias("upload"), target_uf2)
-
-
-uf2_config = board.get("upload.uf2", {})
 uf2_upload = env.subst("$UPLOAD_PROTOCOL") == "uf2"
 
 if "arduino" in env.get("PIOFRAMEWORK", []):
@@ -248,10 +177,33 @@ if "arduino" in env.get("PIOFRAMEWORK", []):
     arduino_hooks.prepare(env, board, host_dir)
 
 if uf2_upload:
-    _configure_uf2_upload()
-    env.Replace(UPLOAD_PROTOCOL="custom")
+    # The upstream dispatch of this snapshot has no UF2 branch (it would
+    # end in "unknown protocol"): rewrite the upload into the "custom"
+    # passthrough, whose action is VerboseAction("$UPLOADCMD"). Not
+    # $SOURCE for the image: the passthrough's source is the ELF the
+    # upstream skeleton registers; the file that goes to the drive is the
+    # .uf2. Left for the action to substitute: PROGNAME is still
+    # "program" here, the upstream skeleton sets it further down.
+    env.Replace(
+        UPLOADCMD=uf2_targets.upload_command(
+            env, board, host_dir, join("$BUILD_DIR", "${PROGNAME}.uf2")
+        ),
+        UPLOAD_PROTOCOL="custom",
+    )
 
 env.SConscript(join(upstream_dir(family), "builder", "main.py"), exports="env")
 
-if uf2_config or "uf2" in board.get("upload.protocols", []):
-    _graft_uf2()
+if uf2_targets.has_uf2(board):
+    # The UF2 image chain the upstream skeleton lacks. The .bin is the
+    # upstream ElfToBin() node: spelled the way the skeleton spells it
+    # (join("$BUILD_DIR", "${PROGNAME}") + the suffix), and a File node is
+    # unique per path, so this is the node it created.
+    target_bin = env.File(join("$BUILD_DIR", "${PROGNAME}.bin"))
+    _patch_usb_descriptor(target_bin)
+    target_uf2 = uf2_targets.add_image(env, board, target_bin, host_dir)
+    # Part of a plain `pio run`. The upload alias exists already (the
+    # upstream skeleton registered it), so it is attached, not registered.
+    env.Depends(env.Alias("buildprog"), target_uf2)
+    env.Depends(env.Alias("nobuild"), target_uf2)
+    if uf2_upload:
+        env.Depends(env.Alias("upload"), target_uf2)
