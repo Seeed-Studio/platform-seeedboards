@@ -5,10 +5,13 @@
 #
 # builder/frameworks/zephyr_fixes.py reads this file and applies the
 # registered fixes to the framework-zephyr package of the current board.
+# The package is shared with the user's other Zephyr platforms, so a fix is
+# written for one build only: it goes through the lease
+# (builder/frameworks/zephyr_lease.py) and is undone when the build ends.
 # Two levels of gating:
-#   1) board/package gating: only the boards[<board.name>] section is taken
+#   1) board gating:  only the boards[<board.name>] section is taken
 #      (not found = the board has no fixes; skip)
-#   2) version gating:       only entries whose applies_to matches the current
+#   2) version gating: only entries whose applies_to matches the current
 #      Zephyr version are applied
 #
 # Directory conventions (source file locations; the board level is one layer
