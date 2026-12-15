@@ -36,7 +36,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-from os.path import dirname, isfile, join
+from os.path import abspath, dirname, isfile, join
 from platform import machine, system
 from urllib.request import urlretrieve
 
@@ -47,10 +47,18 @@ _NRFUTIL_DOWNLOAD_URL = "https://developer.nordicsemi.com/.pc-tools/nrfutil/%s-%
 
 # USB CDC identities for the nrfutil-mcumgr upload path (app/loader
 # VID:PID) are declared per board in the manifest's upload.cdc; the port
-# resolution, 1200-bps touch and loader-CDC wait live in
-# mcumgrupload.py (this directory), which runs as a child console
-# process so Ctrl+C can interrupt every wait.
-_UPLOADER_DIR = dirname(__file__)
+# resolution, 1200-bps touch and loader-CDC wait live in the uploader
+# script kept with the board files (zephyr/nrf/boards/seeed/common/
+# usb_dfu), which an nRF Connect SDK build reaches through `west flash`
+# as well: a build outside PlatformIO reads the board root only. It runs
+# as a child console process so Ctrl+C can interrupt every wait. The
+# path is anchored on this file, not on platform.get_dir(): the platform
+# object is the upstream proxy while a build runs (get_dir() = the
+# upstream package).
+_REPO_DIR = dirname(dirname(dirname(dirname(abspath(__file__)))))
+_MCUMGR_UPLOAD_SCRIPT = join(
+    _REPO_DIR, "zephyr", "nrf", "boards", "seeed", "common", "usb_dfu",
+    "mcumgrupload.py")
 
 
 def _nrfutil_target():
@@ -284,7 +292,8 @@ def _configure_nrfutil_mcumgr(env, platform, board, protocol):
     # device must be in serial recovery mode (via WAIT_FOR_DFU window,
     # GPIO button press, or no-application fallback).
     # Port resolution, the 1200-bps touch and the loader-CDC wait run in
-    # mcumgrupload.py (this directory), a child console process, so Ctrl+C
+    # the board directory's usb_dfu/mcumgrupload.py, a child console
+    # process, so Ctrl+C
     # aborts every wait instantly: SCons executes actions in a worker
     # thread where CPython never raises KeyboardInterrupt on Windows (the
     # SIGINT flag is only handled on the main thread, which stays parked
@@ -315,7 +324,7 @@ def _configure_nrfutil_mcumgr(env, platform, board, protocol):
     env.Replace(
         UPLOADCMD=" ".join([
             '"$PYTHONEXE"',
-            '"%s"' % join(_UPLOADER_DIR, "mcumgrupload.py"),
+            '"%s"' % _MCUMGR_UPLOAD_SCRIPT,
             "--nrfutil", '"%s"' % nrfutil_executable,
             "--app-vidpid", app_vidpid,
             "--loader-vidpid", " ".join('"%s"' % v for v in loader_vidpids),
@@ -610,8 +619,8 @@ def _attach(env, artifact):
 # rides the upstream dispatch unchanged.
 PROTOCOLS = {
     # Nordic nrfutil MCUboot serial recovery over USB CDC (port
-    # resolution / 1200-bps touch live in mcumgrupload.py, this
-    # directory)
+    # resolution / 1200-bps touch live in the board directory's
+    # usb_dfu/mcumgrupload.py)
     "nrfutil-mcumgr": Protocol(
         _always,
         _configure_nrfutil_mcumgr,

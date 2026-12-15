@@ -23,8 +23,11 @@ nordic/build.py with the upload deltas from upload.py around it.
 
 Layout (D3' execution domains): this module is the Core-process family
 class; everything the SCons process executes — the build wrapper, the
-upload layer, the arduino hooks and fork, mcumgrupload.py and the
-nRF54 OpenOCD configs — lives in builder/families/nordic/.
+upload layer, the arduino hooks and fork, and the nRF54 OpenOCD
+configs — lives in builder/families/nordic/. The one exception is the
+USB DFU uploader script (mcumgrupload.py), kept with the board files
+under zephyr/nrf/boards/seeed/common/usb_dfu/ so that an nRF Connect SDK
+build reaches the same file through `west flash`.
 """
 
 import sys
