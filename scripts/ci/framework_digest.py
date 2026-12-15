@@ -5,7 +5,7 @@ The Zephyr CI job runs this before and after building the examples and
 expects identical output. framework-zephyr is shared with the user's other
 Zephyr platforms, so the fixes this platform applies to it are leased for
 one build and restored when the build ends
-(builder/frameworks/zephyr_lease.py). An edit that bypasses the lease shows
+(builder/frameworks/zephyr/lease.py). An edit that bypasses the lease shows
 up here as a changed or missing line.
 
 Not listed: _pio/ (west modules), .west/ (workspace metadata), .seeed/

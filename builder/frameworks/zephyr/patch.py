@@ -8,7 +8,7 @@ scan — it only receives "which patch, to which framework root". Idempotent: a
 hunk already present is skipped. Writes through the caller's FrameworkLease,
 so the edit is undone when the build process ends.
 
-Dispatched by builder/frameworks/zephyr_fixes.py. Interface:
+Dispatched by builder/frameworks/zephyr/fixes.py. Interface:
     apply_patch(src_patch, framework_dir, lease, target_relpath=None)
 """
 
