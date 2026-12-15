@@ -31,6 +31,7 @@ FAMILY_MODULES = {
     "rpi": "families.rpi",
     "renesas": "families.renesas",
     "siliconlab": "families.siliconlab",
+    "ch32": "families.ch32",
 }
 
 ChipFamily.register_modules(FAMILY_MODULES)
