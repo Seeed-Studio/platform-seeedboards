@@ -73,7 +73,16 @@ jobs:
             ~/.platformio/.cache
             ~/.platformio/packages
             ~/.platformio/platforms
-          key: ${{ runner.os }}-platformio-zephyr-${{ hashFiles('.github/workflows/build-zephyr-examples.yml', 'examples/zephyr-*/platformio.ini', 'platform.json', 'platform.py', 'families/**', 'builder/**', 'boards/**', 'platform_cfg/**', 'scripts/ci/build_zephyr_examples.py', 'scripts/ci/_examples_build_lib.py', 'zephyr/**') }}
+            ~/.platformio/seeed-upstream
+          # The packages are the download. Key on the package versions and
+          # nothing else: the cache then survives builder, board and script
+          # changes (every PR used to miss and re-download ~2 GB). A package
+          # version change misses, restore-keys brings the previous set back
+          # and PlatformIO installs only the difference; an upstream platform
+          # in the pool whose lock moved is reinstalled by families/upstream.py.
+          key: ${{ runner.os }}-platformio-zephyr-${{ hashFiles('platform.json') }}
+          restore-keys: |
+            ${{ runner.os }}-platformio-zephyr-
 
       - name: Install PlatformIO
         run: python -m pip install --upgrade pip platformio rich-click intelhex
