@@ -70,22 +70,46 @@ class Ch32Family(ChipFamily):
     family_ids = ("ch32",)
     owned_packages = ()
 
-    # Upstream assumptions (re-audit when bumping upstream_version):
-    #   1. UpstreamPlatformProxy  — upstream locates companion scripts via
-    #      env.PioPlatform().get_dir() (families/upstream.py)
-    #   2. "custom" passthrough   — builder/main.py keeps `upload_protocol ==
-    #      "custom"` as a VerboseAction("$UPLOADCMD") whose source is the
-    #      ELF; builder/families/ch32/build.py rewrites UPLOAD_PROTOCOL to
-    #      it and attaches the .uf2 to the upload alias afterwards
-    #   3. Package lookups        — main.py names tool-wlink, which this
-    #      platform does not carry, while registering its targets; the
-    #      proxy answers None (families/upstream.py)
-    #   4. Arduino framework      — builder/frameworks/arduino.py dispatches
-    #      on build.core to the core's tools/platformio-build.py and runs
-    #      common_clk_config.validate_and_define_sysclk
-    #   5. LDSCRIPT_PATH          — the openwch core's platformio-build.py
-    #      Append()s its own Link.ld; arduino_hooks.restore_board_ldscript
-    #      puts the board's script back before BuildProgram() reads it
+    # Upstream assumptions (re-audit when bumping upstream_version). The
+    # board runs the upstream builder dynamically; this is everything
+    # builder/families/ch32/ lines up around it:
+    #   1. UpstreamPlatformProxy  — upstream main.py and arduino.py reach
+    #      the platform through get_package_dir() / get_package_version()
+    #      only; host paths (BSP, builder/tools) come from family.host_dir()
+    #      (families/upstream.py)
+    #   2. Compiler triple        — main.py derives it from the second
+    #      field of get_package_version("toolchain-riscv") ("12" ->
+    #      riscv-wch-elf, else riscv-none-embed); the GCC 12 pin below keeps
+    #      that version shape
+    #   3. Firmware nodes         — main.py renames PROGNAME to "firmware"
+    #      only after our pre-step and builds .bin / .hex / .lst from
+    #      join("$BUILD_DIR", "${PROGNAME}"); build.py re-finds the .bin
+    #      node by that path (VID:PID patch) and leaves the .uf2 path to
+    #      the action ($BUILD_DIR/${PROGNAME}.uf2)
+    #   4. "custom" passthrough   — this snapshot has no UF2 branch (it
+    #      warns "unknown protocol"); main.py keeps `upload_protocol ==
+    #      "custom"` as a VerboseAction("$UPLOADCMD") with the ELF as
+    #      source and registers the upload target itself, so build.py
+    #      rewrites UPLOAD_PROTOCOL before the dispatch and attaches the
+    #      .uf2 to the alias afterwards (builder/tools/uf2_targets.py)
+    #   5. Aliases                — main.py registers nobuild and buildprog
+    #      (target_bin); build.py Depends the .uf2 on them
+    #   6. Package names          — main.py looks up toolchain-riscv,
+    #      tool-openocd-riscv-wch, tool-wchisp and tool-minichlink
+    #      (declared in platform.json) and tool-wlink (not carried: the
+    #      proxy answers None, families/upstream.py; the wlink / SDI
+    #      targets it registers are dead here)
+    #   7. Arduino framework      — builder/frameworks/arduino.py dispatches
+    #      on build.core (openwch only; arduino_hooks.prepare rejects the
+    #      rest) to the core's tools/platformio-build.py and ends with
+    #      common_clk_config.validate_and_define_sysclk; the hooks in
+    #      arduino_hooks.py run after it (get_build_hooks)
+    #   8. openwch core script    — reads CPPDEFINES (F_CPU,
+    #      CH32X035_USB_CDC, USER_BTN_RESET / NO_USER_BTN_RESET) at run
+    #      time and Append()s its own Link.ld onto LDSCRIPT_PATH, so
+    #      arduino_hooks.prepare() sets the defines and the board script
+    #      before the framework script and restore_board_ldscript puts the
+    #      script back before BuildProgram() reads it
     upstream_platform = "ch32v"
     upstream_version = (
         "https://github.com/Community-PIO-CH32V/platform-ch32v.git"
