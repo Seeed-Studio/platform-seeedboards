@@ -19,6 +19,12 @@ This repository is the source of the Seeed Studio PlatformIO platform. The Git r
 - `version` on `dev` always names the *next* release (strict `X.Y.Z`, greater than every existing tag). Right after a release ships, the next change merged into `dev` must bump `version` past the new tag as its own small commit; `check-dev-version.yml` fails every dev push until then.
 - A failed release job published nothing (the tag was never cut) — re-run it instead of hand-pushing tags. See [`.agents/notes/implemented/2026-10-09-branch-and-release-model.md`](.agents/notes/implemented/2026-10-09-branch-and-release-model.md).
 
+## Commit history
+
+- A pull request's history shows the final design only. When a review or a rebase changes the direction mid-way, fold the rework into the commits that carry the final structure (amend or fixup) instead of leaving a revert followed by a redo for the reader to untangle.
+- Split a change into sub-commits by function, not by the order it happened to be written in: one commit per intent, ordered so the design reads commit by commit, and every intermediate tree still builds.
+- The subject names the intent (conventional prefix plus the outcome). The body says why, records the validation actually run, and states what was not verified; intermediate commits without their own CI carry that evidence in the message.
+
 ## Ownership and compatibility
 
 | Concern | Owning location |
