@@ -312,7 +312,11 @@ def build_projects(
     tail_lines: int,
     quiet: bool,
     firmware_out: str | None = None,
+    envs_by_project: dict[Path, list[str | None]] | None = None,
 ) -> int:
+    """Build every project; with envs_by_project only the listed envs of
+    each project (None = a project without [env:] sections), which is how
+    the sharded CI jobs split the envs between them."""
     failures: list[str] = []
     failure_logs: dict[str, Path] = {}
     root = repo_root()
@@ -334,13 +338,14 @@ def build_projects(
         ini_text = ini_path.read_text(encoding="utf-8", errors="replace")
         override = should_override_platform(ini_text) and can_use_local_platform_override()
         envs = extract_env_names(ini_text)
+        selected = None if envs_by_project is None else envs_by_project.get(project_dir, [])
 
         override_conf: Path | None = None
         try:
             if override:
                 override_conf = write_override_project_conf(project_dir, ini_text, local_platform_spec())
 
-            if not quiet:
+            if not quiet and (selected is None or selected):
                 print("\n=== Building", str(rel), "===", flush=True)
                 if should_override_platform(ini_text) and not override:
                     print("(note) local platform override disabled on this host", flush=True)
@@ -348,6 +353,8 @@ def build_projects(
                     print("(CI override) platform -> local repo", flush=True)
 
             if not envs:
+                if selected is not None and None not in selected:
+                    continue
                 log_path: Path | None = None
                 failure_key = f"{rel} (default)"
                 if resolved_log_dir is not None:
@@ -378,6 +385,8 @@ def build_projects(
                 continue
 
             for env in envs:
+                if selected is not None and env not in selected:
+                    continue
                 if not quiet:
                     print(f"--- env: {env} ---", flush=True)
 
