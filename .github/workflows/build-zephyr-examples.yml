@@ -42,11 +42,24 @@ on:
       - 'examples/seeed-xiao-nrf54lm20b/**'
   workflow_dispatch:
 
+env:
+  # The number of shards; keep in step with the matrix below. The envs are
+  # dealt round-robin over the shards, so all runners compute the same
+  # split and together build every env once.
+  # (Steps only: GitHub does not expose env to the job name or strategy.)
+  ZEPHYR_SHARDS: 12
+
 jobs:
   build-zephyr-examples:
-    name: PlatformIO Build (examples / zephyr)
+    name: PlatformIO Build (examples / zephyr shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 90
+    strategy:
+      # One failing shard must not cancel the others: their logs and
+      # firmware are what tells which example broke.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
     steps:
       - name: Checkout
@@ -114,11 +127,11 @@ jobs:
           ref: 69a6b8fcc23515b9d148c9a1459cb53d5efe4801 # v1.88.1
           path: .ci-deps/edge-impulse-sdk-zephyr
 
-      - name: Build Zephyr examples (all envs)
+      - name: Build Zephyr examples (shard ${{ matrix.shard }}/${{ env.ZEPHYR_SHARDS }})
         env:
           XIAO_EDGE_AI_DIR: ${{ github.workspace }}/.ci-deps/sdk-edge-ai
           XIAO_EDGE_IMPULSE_DIR: ${{ github.workspace }}/.ci-deps/edge-impulse-sdk-zephyr
-        run: python scripts/ci/build_zephyr_examples.py --log-dir .pio-ci-logs/zephyr --firmware-out dist/firmware --quiet
+        run: python scripts/ci/build_zephyr_examples.py --shard "${{ matrix.shard }}/${{ env.ZEPHYR_SHARDS }}" --log-dir .pio-ci-logs/zephyr --firmware-out dist/firmware --quiet
 
       - name: Verify framework-zephyr is as installed
         if: always()
@@ -130,12 +143,34 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pio-logs-zephyr
+          name: pio-logs-zephyr-${{ matrix.shard }}
           path: .pio-ci-logs/zephyr
           if-no-files-found: ignore
 
       - name: Upload Zephyr firmware
         if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-zephyr-${{ matrix.shard }}
+          path: dist/firmware
+          if-no-files-found: warn
+          retention-days: 7
+
+  # One firmware-zephyr artifact as before, merged from the shards.
+  merge-zephyr-firmware:
+    name: Merge Zephyr firmware
+    needs: build-zephyr-examples
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the shard firmware
+        uses: actions/download-artifact@v4
+        with:
+          pattern: firmware-zephyr-*
+          merge-multiple: true
+          path: dist/firmware
+
+      - name: Upload Zephyr firmware
         uses: actions/upload-artifact@v4
         with:
           name: firmware-zephyr
