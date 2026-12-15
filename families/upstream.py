@@ -54,6 +54,16 @@ class UpstreamPlatformProxy:
     def get_dir(self):
         return self._upstream_dir
 
+    def get_package_dir(self, name):
+        # PlatformBase answers KeyError for a package name outside its
+        # packages dict. An upstream builder may name a package this
+        # platform does not carry (platform-ch32v asks for tool-wlink
+        # while registering its targets); to that script the package is
+        # simply not installed.
+        if name not in self._host.packages:
+            return None
+        return self._host.get_package_dir(name)
+
     def __getattr__(self, name):
         return getattr(self._host, name)
 
