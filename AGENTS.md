@@ -19,6 +19,12 @@ This repository is the source of the Seeed Studio PlatformIO platform. The Git r
 - `version` on `dev` always names the *next* release (strict `X.Y.Z`, greater than every existing tag). Right after a release ships, the next change merged into `dev` must bump `version` past the new tag as its own small commit; `check-dev-version.yml` fails every dev push until then.
 - A failed release job published nothing (the tag was never cut) — re-run it instead of hand-pushing tags. See [`.agents/notes/implemented/2026-10-09-branch-and-release-model.md`](.agents/notes/implemented/2026-10-09-branch-and-release-model.md).
 
+## Commit history
+
+- A pull request's history shows the final design only. When a review or a rebase changes the direction mid-way, fold the rework into the commits that carry the final structure (amend or fixup) instead of leaving a revert followed by a redo for the reader to untangle.
+- Split a change into sub-commits by function, not by the order it happened to be written in: one commit per intent, ordered so the design reads commit by commit, and every intermediate tree still builds.
+- The subject names the intent (conventional prefix plus the outcome). The body says why, records the validation actually run, and states what was not verified; intermediate commits without their own CI carry that evidence in the message.
+
 ## Ownership and compatibility
 
 | Concern | Owning location |
@@ -37,7 +43,7 @@ This repository is the source of the Seeed Studio PlatformIO platform. The Git r
 
 - Keep a change in its owning layer. Do not solve a board-specific problem by adding a board-name special case to a generic builder when board metadata, a profile, or a Zephyr board definition owns the value.
 - `builder/tools/` admits only utilities that know nothing about a chip family, vendor, or board (today: the generic UF2 helpers `uf2conv.py`/`uf2upload.py` and `uf2_targets.py`, the SCons wiring that turns a board manifest into their command lines). Code bound to a family — VID:PID tables, upload semantics, manifest schema — belongs in `builder/families/<family>/` beside the family builder that invokes it.
-- Each `zephyr/<family>` is a standalone Zephyr board root, and `zephyr/nrf` is the Board Root the wiki tells nRF Connect users to add. It may only contain boards whose SoC and drivers exist unpatched in the target SDK; a board that needs `zephyr/fixes.yml` fixes belongs in its own family root (e.g. `zephyr/stm32`) and reaches the framework only via the builder copy step. See [`.agents/notes/implemented/2026-10-08-zephyr-family-board-roots.md`](.agents/notes/implemented/2026-10-08-zephyr-family-board-roots.md).
+- Each `zephyr/<family>` is a standalone Zephyr board root, and `zephyr/nrf` is the Board Root the wiki tells nRF Connect users to add. It may only contain boards whose SoC and drivers exist unpatched in the target SDK; a board that needs framework fixes to work in the target SDK belongs in its own family root (e.g. `zephyr/stm32`) and reaches the framework only via the builder copy step. See [`.agents/notes/implemented/2026-10-08-zephyr-family-board-roots.md`](.agents/notes/implemented/2026-10-08-zephyr-family-board-roots.md).
 - Preserve existing board IDs, example paths, framework choices, upload/debug behavior, package versions, and firmware formats unless the requested change explicitly alters that contract.
 - Do not add speculative board, framework, package, or compatibility behavior without a current consumer and representative validation.
 

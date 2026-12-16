@@ -1,0 +1,5 @@
+# Pristine upstream sha256 per fix target -- the fixes/ tree was cut against
+# Zephyr 4.4.0 (framework-zephyr 3.40400.260428 tarball). When the
+# framework package changes under a fix, the mismatch fails the build with
+# the patch/override context: re-evaluate the fix, update or drop it.
+drivers/regulator/regulator_nrf_vregusb.c 3a838785d32a4b413dd1b20f19cd72e14f7c38274647b9641f564f3b1f741162
