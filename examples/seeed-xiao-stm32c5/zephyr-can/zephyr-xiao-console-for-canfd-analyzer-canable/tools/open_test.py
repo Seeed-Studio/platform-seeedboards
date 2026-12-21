@@ -30,7 +30,7 @@ except Exception as e:
     elif any(k in low for k in ("no device", "not found", "could not find", "no matching")):
         print("\n>> No gs_usb device found. Check:")
         print("   - the board is flashed with firmware A (gs_usb), not B (SLCAN);")
-        print("   - VID 1209:PID CA01 is loaded with WinUSB in Device Manager (no yellow bang),")
+        print("   - VID 1D50:PID 606F is loaded with WinUSB in Device Manager (no yellow bang),")
         print("     if there is a bang, use Zadig to set it to WinUSB;")
         print('   - pip install "python-can[gs_usb]" is installed.')
     else:

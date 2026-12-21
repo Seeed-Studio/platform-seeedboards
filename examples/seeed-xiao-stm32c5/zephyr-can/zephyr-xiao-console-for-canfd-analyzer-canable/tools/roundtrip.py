@@ -6,8 +6,8 @@
 # byte-for-byte (including 64-byte FD frames). Uses the candle backend (python-can-candle)
 # — the built-in gs_usb package is classic-only and crashes on FD.
 #
-# Prerequisites: both XIAO boards flashed with firmware A; CAN_H <-> CAN_L crossed,
-# common ground, 120 ohm termination; both USB-powered.
+# Prerequisites: both XIAO boards flashed with firmware A; CAN_H to CAN_H and
+# CAN_L to CAN_L, common ground, 120 ohm termination; both USB-powered.
 # Install: pip install python-can python-can-candle
 #
 #   python roundtrip.py

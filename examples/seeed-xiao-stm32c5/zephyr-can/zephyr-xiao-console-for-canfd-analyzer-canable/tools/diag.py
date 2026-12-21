@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Diagnostic: why candle/gs_usb fails to open two boards on Windows.
-# Lists how many 1209:CA01 devices pyusb sees, their serial numbers / interface
+# Lists how many 1D50:606F devices pyusb sees, their serial numbers / interface
 # classes, and whether candle can open each channel.
 
 import logging
@@ -12,13 +12,13 @@ for n in ("can", "can.interfaces.gs_usb", "gs_usb", "usb", "usb.backend"):
     logging.getLogger(n).setLevel(logging.DEBUG)
 
 print("=" * 60)
-print("1) pyusb enumerate VID 1209 : PID CA01")
+print("1) pyusb enumerate VID 1D50 : PID 606F")
 print("=" * 60)
 import usb.core
 import usb.util
 
-devs = list(usb.core.find(find_all=True, idVendor=0x1209, idProduct=0xCA01))
-print(f"\nFound {len(devs)} 1209:CA01 device(s):")
+devs = list(usb.core.find(find_all=True, idVendor=0x1D50, idProduct=0x606F))
+print(f"\nFound {len(devs)} 1D50:606F device(s):")
 for i, d in enumerate(devs):
     try:
         sn = usb.util.get_string(d, d.iSerialNumber) if d.iSerialNumber else "(no iSerialNumber)"

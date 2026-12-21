@@ -1,191 +1,273 @@
-# XIAO STM32C5 gs_usb bridge (firmware A / CANnectivity) — usage & test guide
+# XIAO STM32C5 CANable Console — usage and test guide
 
-Turns the XIAO STM32C5 into a **gs_usb** USB-CAN adapter (CANnectivity firmware).
-It enumerates as a vendor-class USB device: **VID `0x1d50` : PID `0x606f`** — the classic
-gs_usb/CANable ID. The Linux `gs_usb` driver auto-binds it, and Windows auto-loads
-WinUSB via WCID.
+This guide verifies the complete firmware: USB enumeration, gs_usb control and
+data paths, Classic CAN / CAN FD traffic, the AMOLED console and the physical
+UART debug output.
 
-> **Windows vs Linux reality**: A's home turf is **Linux native SocketCAN**
-> (`modprobe gs_usb` → `can0`, bittiming works for any clock, SavvyCAN works via
-> SocketCAN). Windows has no SocketCAN / kernel gs_usb, so it **only works through
-> python-can's `gs_usb` backend** (via WinUSB), and there is a **bitrate clock gotcha**
-> (see §4). SavvyCAN cannot reach A on Windows.
+The firmware enumerates as **VID `0x1d50` : PID `0x606f`** (classic
+gs_usb/CANable). It is not an SLCAN/CDC device and therefore exposes no USB
+serial port.
 
----
+## 1. Test matrix and prerequisites
 
-## 0. What it is / is not
+| Host path | Classic CAN | CAN FD | Notes |
+|---|---|---|---|
+| Linux SocketCAN | Yes | Yes | Recommended; the kernel creates `can0` directly |
+| Python `gs_usb` backend | Yes | Not used by the supplied FD tests | Some releases have the clock limitation described in §6 |
+| Python `candle` backend | Yes | Yes | Install `python-can-candle`; used by the supplied FD scripts |
 
-- **Is**: a gs_usb vendor-class USB-CAN with **CAN FD** (up to 8 Mb/s data phase).
-  Native SocketCAN (Linux) + python-can (all platforms).
-- **Is not**: Serial/SLCAN (that is firmware B). A owns the USB vendor-class, has **no
-  CDC serial port**, so the 1200-bps UF2 trigger does not apply — flash with double-tap
-  RESET.
-- On Windows A **only works through python-can** (not SavvyCAN).
+### Hardware
 
----
+- One XIAO STM32C5 for USB enumeration and display checks.
+- A second active CAN node for TX/RX tests. This can be another board running
+  this firmware or a compatible CAN/CAN FD analyzer.
+- CANH-to-CANH, CANL-to-CANL and common-ground wiring.
+- 120 Ω termination at each physical end of the bus.
+- Matching nominal bitrates on every node and matching data-phase bitrates for
+  FD+BRS traffic.
+- A USB-to-UART adapter on PA9/PA10 if USART1 diagnostics are needed.
 
-## 1. Prerequisites (Windows)
+A board in normal CAN mode needs another active node to acknowledge its frames.
+USB-open and display tests do not need a CAN peer; real transmit tests do.
 
-```powershell
-pip install "python-can[gs_usb]"
-# installs python-can + the gs_usb package (jxltom/gs_usb, with libusb bindings)
-```
-- One data-capable USB cable.
-- CAN TX/RX testing (Tier 2) needs a **second CAN node** (another XIAO / CAN analyzer /
-  motor), with CANH/CANL + 120 Ω termination + common ground.
+### Software
 
----
-
-## 2. Build and flash
+For Python-based tests, install all backends used by the tools:
 
 ```bash
-cd stm32c5/zephyr-can/zephyr-canable
-pio run                   # produces firmware.uf2 (see platformio.ini for the env)
-```
-Flash: **double-tap RESET** → enter the `XIAOC5BOOT` volume → drag
-`.pio/build/seeed-xiao-stm32c5/firmware.uf2` onto it.
-(A owns the USB device stack, so `pio run -t upload`'s 1200-bps trigger is unavailable.)
-
-After plugging in, Windows Device Manager should show a **VID 1D50 / PID 606F** device,
-auto-loaded with **WinUSB** (no yellow bang).
-
-> If there is a yellow bang (driver not auto-loaded, occasional on older Windows): use
-> [Zadig](https://zadig.akeo.ie/) to set the VID 1D50:606F interface driver to
-> **WinUSB** (replace/install), then continue.
-
----
-
-## 3. Tier 1 — enumerate + python-can open (no CAN peer needed)
-
-This step verifies the **USB vendor-class device + WinUSB + python-can control channel**
-without sending CAN frames or needing a peer. Run:
-
-```python
-# open_test.py
-import can
-try:
-    bus = can.Bus(interface='gs_usb', channel=0, bitrate=500000)
-    print("OPEN OK ->", bus.channel_info)
-    bus.shutdown()
-except Exception as e:
-    print("OPEN FAILED:", repr(e))
-    s = str(e).lower()
-    if any(k in s for k in ("bit", "clock", "timing", "sample", "brp", "tseg")):
-        print(">> This is the §4 bitrate clock gotcha (core clock is not 48/80MHz). Go to §4.")
-    elif any(k in s for k in ("no device", "not found", "find")):
-        print(">> No device found. Check §2's WinUSB enumeration / VID:PID.")
+python -m pip install "python-can[gs_usb]" python-can-candle pyusb
 ```
 
-**Pass criterion**: `OPEN OK` prints `channel_info` (with the gs_usb device info). This
-proves A's device side works on Windows.
+On Linux, also install `can-utils` for `candump` and `cansend`.
 
-> Note: `bitrate=500000` sends BITTIMING at open time; if it hits §4's clock gotcha,
-> **this step FAILs** — read §4 first.
+## 2. Build, flash and first boot
 
----
-
-## 4. ⚠️ Top Windows gotcha: bitrate only supports 48/80MHz core clocks
-
-python-can's gs_usb implementation **hardcodes bittiming conversion for 48 MHz and
-80 MHz CAN core clocks only** ([python-can #1747](https://github.com/hardbyte/python-can/issues/1747)).
-Our STM32C5 FDCAN2 core clock is not necessarily either. If opening with
-`bitrate=500000` reports a bit/timing error, this is why.
-
-**How to confirm the core-clock value**: python-can's error, or `bus.channel_info`, usually
-carries the gs_usb-reported `btconst`/`fclk_can` (core clock in Hz). Note this value.
-
-**Three mitigations (by preference)**:
-
-1. **Verify A on Linux** (easiest): the Linux kernel gs_usb driver computes bittiming for
-   **any** core clock (using the kernel CAN bittiming calculator).
-   `ip link set can0 up type can bitrate 500000` just works. A was designed for Linux
-   native SocketCAN — see §6.
-2. **Set the STM32C5 FDCAN2 core clock to 48 or 80 MHz** (overlay + reflash), so
-   python-can's 48/80 conversion applies.
-3. **Upgrade `gs_usb` / `python-can`** to a version that supports arbitrary clocks (if
-   upstream has fixed #1747).
-
-> This is also why **B is better for first verification on Windows**: B's SLCAN bitrate is
-> set by the firmware itself via Zephyr's `can_set_bitrate` (supports any clock), bypassing
-> python-can's 48/80 limitation.
-
----
-
-## 5. Tier 2 — CAN TX/RX (needs a second CAN node)
-
-Classic CAN TX requires a peer to ACK; a single node goes bus-off. So TX/RX needs a peer
-(second XIAO / CAN analyzer / motor).
-
-### Windows: python-can gs_usb
-
-```python
-# loop.py  (needs a CAN peer; recv only gets frames the peer sends)
-import can, time
-bus = can.Bus(interface='gs_usb', channel=0, bitrate=500000)
-print("opened:", bus.channel_info)
-
-# Send a frame (needs peer ACK)
-bus.send(can.Message(arbitration_id=0x123, data=[0xDE,0xAD,0xBE,0xEF],
-                      is_extended_id=False))
-print("sent 0x123#DEADBEEF")
-
-# Receive (only if the peer is transmitting)
-msg = bus.recv(timeout=2.0)
-print("recv:", msg)
-
-# CAN FD frame example (A supports FD; data-phase rate per your bus config)
-# bus.send(can.Message(arbitration_id=0x456, data=bytes(range(64)),
-#                       is_fd=True, bitrate_switch=True))
-bus.shutdown()
-```
-
-CAN FD: A supports it. `can.Message(..., is_fd=True, bitrate_switch=True, data=64 bytes)`.
-
----
-
-## 6. Linux path (A's home turf, smoothest)
-
-On Linux A is **native SocketCAN** — its biggest value over B, and the cleanest way
-around §4's clock gotcha:
+From the repository root:
 
 ```bash
-sudo modprobe gs_usb                 # usually already loaded; VID 1D50:606F is in the kernel id_table
-ip link                              # should show can0
-sudo ip link set can0 up type can bitrate 500000   # kernel computes bittiming, any clock works
-candump -i can0                      # receive
-cansend can0 123#DEADBEEF            # send
-# CAN FD:
-# sudo ip link set can0 up type can bitrate 500000 dbitrate 2000000 fd on
+cd examples/seeed-xiao-stm32c5/zephyr-can/zephyr-xiao-console-for-canfd-analyzer-canable
+pio run -e seeed-xiao-stm32c5
 ```
 
-**SavvyCAN (Linux only)**: Connection → SocketCAN → `can0`. SavvyCAN cannot reach A on
-Windows.
+Double-tap **RESET**, open the `XIAOC5BOOT` volume and copy:
 
----
+```text
+.pio/build/seeed-xiao-stm32c5/firmware.uf2
+```
 
-## 7. Troubleshooting
+Do not use the CDC 1200-bps reset trigger: this firmware owns USB as gs_usb and
+does not provide CDC ACM.
 
-| Symptom | Cause / fix |
+After reboot:
+
+- Linux should create a SocketCAN interface such as `can0`.
+- Windows Device Manager should show a `VID_1D50&PID_606F` device using WinUSB.
+  If an older Windows installation does not bind WinUSB automatically, use
+  [Zadig](https://zadig.akeo.ie/) to assign **WinUSB** to that interface.
+- USART1 outputs diagnostics at **115200 8N1**, including SH8501A initialization
+  status. There is no USB serial monitor output.
+
+## 3. AMOLED and button smoke test
+
+The display should boot to **STATS** and show USB, CAN statistics and error
+state. All three screens are read-only: the host configures CAN, while PA0 only
+navigates the UI. The FRAMES history retains the newest 16 entries. Use PA0 to
+check all three screens:
+
+| Screen / state | Short press | Long press | Double click |
+|---|---|---|---|
+| STATS | Go to CONFIG | No action | No action |
+| CONFIG | Go to FRAMES | No action | No action |
+| FRAMES list | Go to STATS | Select next frame | Open selected frame |
+| FRAMES detail | No action | Scroll detail | Return to list |
+
+Pass criteria:
+
+1. Short presses cycle STATS → CONFIG → FRAMES → STATS.
+2. On FRAMES, a long press changes the selected history entry.
+3. A double click opens the selected entry and shows its ID, direction, flags
+   and payload; another double click closes it.
+4. During host traffic, TX/RX counters and history update, and CONFIG reflects
+   the mode and bitrate supplied by the host.
+5. With no host activity, the CAN bridge remains responsive to USB enumeration
+   and the screen continues to refresh.
+
+## 4. Linux verification
+
+### 4.1 Enumeration and Classic CAN
+
+```bash
+sudo modprobe gs_usb
+ip link
+sudo ip link set can0 up type can bitrate 500000
+candump can0
+```
+
+From another terminal:
+
+```bash
+cansend can0 123#DEADBEEF
+```
+
+The peer should receive standard ID `0x123` with payload `DE AD BE EF`. Traffic
+received from the peer should appear in `candump` and on the FRAMES screen.
+
+### 4.2 CAN FD
+
+Bring the interface down before changing its configuration:
+
+```bash
+sudo ip link set can0 down
+sudo ip link set can0 up type can bitrate 500000 dbitrate 2000000 fd on
+candump can0
+```
+
+Send FD traffic from a compatible peer, including a 64-byte frame with BRS. The
+kernel computes bit timing from the device's reported clock and timing limits;
+it is not restricted by the Python `gs_usb` clock conversion issue in §6.
+
+SavvyCAN on Linux can use **Connection → SocketCAN → can0**.
+
+## 5. Windows and other Python hosts
+
+Windows does not create a native SocketCAN interface for gs_usb. Use the Python
+backends below or another application with explicit gs_usb/candle support.
+SavvyCAN's SocketCAN connection is Linux-specific; for SavvyCAN on Windows, use
+the separate [SLCAN firmware](../zephyr-can-bridge-slcan/README.md) instead.
+
+Close other programs that may already hold the USB device before starting a
+test. Two-board scripts need exclusive access to both devices.
+
+### 5.1 Tier 1 — USB open without a CAN peer
+
+Run from this example directory:
+
+```bash
+python tools/open_test.py
+# Optional channel and nominal bitrate:
+python tools/open_test.py 0 500000
+```
+
+Pass criterion: `OPEN OK` and device `channel_info` are printed. This verifies
+USB enumeration, WinUSB/libusb access and the gs_usb control channel without
+sending a CAN frame.
+
+For the `candle` backend used by the FD tools:
+
+```bash
+python tools/candle_ch.py 0
+python tools/functional_check.py caps
+```
+
+### 5.2 Tier 2 — Classic CAN TX/RX with a peer
+
+```bash
+python tools/loop.py
+```
+
+The script sends `0x123#DEADBEEF` and waits two seconds for an inbound frame. A
+successful send still requires a peer to ACK it; receiving a frame additionally
+requires the peer to transmit.
+
+For two boards running this firmware:
+
+```bash
+python tools/roundtrip_classic.py
+```
+
+This script opens channel 0 as TX and channel 1 as RX through `gs_usb`, then
+checks standard/extended IDs and payloads byte-for-byte.
+
+### 5.3 Tier 3 — CAN FD and functional coverage
+
+The supplied FD scripts use `candle`, with 500 kbit/s nominal and 2 Mbit/s data
+phase. Keep a compatible peer connected.
+
+```bash
+python tools/functional_check.py monitor 5
+python tools/functional_check.py tx
+python tools/functional_check.py throughput 500
+python tools/functional_check.py filter 0x200 0x700 5
+```
+
+`monitor` also writes `capture.asc`. `tx` covers standard, extended, RTR, FD
+without BRS and FD with BRS; a real bus peer is required for ACK and reception.
+
+For a two-board Classic CAN + FD round trip:
+
+```bash
+python tools/roundtrip.py
+```
+
+For explicit board selection by USB serial number, edit `SER_TX` and `SER_RX` in
+`tools/fd_roundtrip.py`, then run:
+
+```bash
+python tools/fd_roundtrip.py
+```
+
+Pass criterion: every case reports `PASS`, including FD 12-byte, FD 64-byte and
+FD 64-byte+BRS, with matching IDs, flags and payload bytes.
+
+## 6. Python `gs_usb` clock limitation
+
+Some `python-can` `gs_usb` releases convert host bitrate requests only for
+**48 MHz or 80 MHz CAN core clocks** ([python-can #1747](https://github.com/hardbyte/python-can/issues/1747)).
+If `open_test.py` or `loop.py` reports a bit/timing/clock error, the USB device
+may still be working; the failure can be in the host-side conversion.
+
+Use one of these paths:
+
+1. **Recommended:** verify through native SocketCAN on Linux.
+2. Use the supplied `candle`-based tools for CAN FD and data-phase configuration.
+3. Use a `gs_usb`/`python-can` version that supports the reported core clock.
+4. Advanced: change the FDCAN2 core clock and regenerate firmware bit timing for
+   a host backend that requires 48/80 MHz.
+
+Do not troubleshoot this as a CAN wiring problem until USB open and the selected
+host backend have been checked.
+
+## 7. Tool reference
+
+| Tool | Backend | CAN peer | Purpose |
+|---|---|---|---|
+| `open_test.py` | `gs_usb` | No | Open one channel and print device information |
+| `loop.py` | `gs_usb` | Yes | Send one Classic CAN frame and wait for RX |
+| `roundtrip_classic.py` | `gs_usb` | Two boards | Classic CAN byte-for-byte round trip |
+| `functional_check.py` | `candle` | Depends on subcommand | Capabilities, monitor, TX, throughput and filtering |
+| `roundtrip.py` | `candle` | Two boards | Classic CAN + FD byte-for-byte round trip |
+| `fd_roundtrip.py` | `candle` | Two boards | FD round trip using configured USB serial numbers |
+| `diag.py` | pyusb + both | No | Detailed enumeration and backend diagnostics |
+| `candle_min.py` | `candle`, then `gs_usb` | No | Minimal backend comparison |
+| `candle_ch.py` | `candle` | No | Open a selected channel with FD enabled |
+
+## 8. Troubleshooting
+
+| Symptom | Checks / action |
 |---|---|
-| Yellow bang in Device Manager | WinUSB not auto-loaded → Zadig sets 1D50:606F to WinUSB. |
-| python-can "no device / not found" | VID:PID not recognized by the gs_usb package; or driver not set to WinUSB; or the board is not flashed with A (B has no such device). |
-| Open reports bit/timing/clock error | **§4 clock gotcha**. Confirm the core-clock value and apply a §4 mitigation. |
-| `OPEN OK` but no ACK / bus-off after `send` | Single node without a peer. Add a second CAN node. |
-| TX/RX completely silent | ① transceiver standby (PB14); ② mismatched bitrates; ③ CANH/CANL swapped; ④ missing 120 Ω termination; ⑤ no common ground. |
-| Want CAN self-test without extra hardware | A has no serial loopback handshake like B; gs_usb loopback mode is only partially exposed by python-can. Prefer Linux `ip link ... type can` + self TX/RX, or temporarily set CANnectivity to loopback (advanced). |
+| No `can0` on Linux | Confirm VID:PID is `1d50:606f`, run `sudo modprobe gs_usb`, and inspect `dmesg` after reconnecting |
+| Windows device has a driver warning | Assign WinUSB to the `VID_1D50&PID_606F` interface with Zadig |
+| Python reports no device | Confirm this gs_usb firmware is flashed, check the VID:PID, install the backend packages, and close other USB-CAN programs |
+| `gs_usb` open reports bit/timing/clock error | See §6; test Linux SocketCAN or the supplied `candle` tools |
+| Device opens but TX fails or enters bus-off | Add an active peer, check ACK, bitrate, termination and CANH/CANL wiring |
+| FD without BRS works but FD+BRS fails | Match `data_bitrate` on every node and use the `candle`-based FD tools |
+| Two-board test opens the same board twice | Use distinct channels where supported, or select by serial number in `fd_roundtrip.py` |
+| No USB serial monitor | Expected: this firmware has no CDC ACM; use USART1 PA9/PA10 at 115200 8N1 |
+| AMOLED stays blank | Check USART1 for `sh8501a_init` status and verify the SPI3/CS/DC/RES connections listed in README.md |
+| Button does nothing | Verify PA0 is not held by another circuit; short, long and double-click behavior depends on the current screen |
 
-## 8. Known limitations & comparison with B
+## 9. Choosing gs_usb or the separate SLCAN example
 
-| | Firmware A (gs_usb) | Firmware B (SLCAN) |
+| | This firmware (gs_usb) | `zephyr-can-bridge-slcan` |
 |---|---|---|
-| Windows verification | python-can (WinUSB); has the §4 clock gotcha | Serial + SavvyCAN/python-can, no clock gotcha |
-| Linux verification | Native SocketCAN `can0` (smoothest) | `slcand` → SocketCAN |
-| SavvyCAN | Linux only | All platforms (Lawicel) |
-| CAN FD | ✅ supported | ❌ classic CAN only |
-| Driver-free | Linux kernel gs_usb; Windows WCID WinUSB | Serial, driver-free everywhere |
-| Standalone no-hardware self-test | Harder (no serial loopback) | ✅ `V→V1013` + loopback mode |
+| USB interface | Vendor-class gs_usb | CDC ACM serial |
+| Linux | Native SocketCAN | `slcand` / LAWICEL |
+| Windows | Python or explicit gs_usb/candle application | SavvyCAN or serial/SLCAN application |
+| SavvyCAN | SocketCAN on Linux | LAWICEL/SLCAN, including its CAN FD extension |
+| CAN FD | Yes | Yes, through the SavvyCAN LAWICEL extension |
+| AMOLED CAN console | Yes | Not part of that minimal bridge example |
+| Relative throughput | Binary USB protocol | ASCII protocol has higher overhead |
 
-**Recommendation**: on Windows, **verify the link with B first** (easiest); do A's real
-validation on Linux (native SocketCAN, avoids the clock gotcha). Verifying A on Windows
-mainly confirms enumeration + python-can can open; if CAN TX/RX hits §4, apply the
-mitigations.
+Use this example when native Linux SocketCAN, binary gs_usb traffic and the
+on-board console are the priorities. Use the SLCAN example when a serial-based
+SavvyCAN workflow is more convenient.
