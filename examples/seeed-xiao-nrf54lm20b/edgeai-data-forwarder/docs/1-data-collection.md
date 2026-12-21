@@ -12,15 +12,15 @@ collect (this doc)  ->  process (Part 2)  ->  train (Part 3)  ->  deploy
 
 ## What the firmware does
 
-The firmware streams the onboard LSM6DS3TR-C six-axis IMU over the board's
+The firmware streams the onboard LSM6DSV16X six-axis IMU over the board's
 USB CDC ACM port using Nordic's official CBOR/COBS-framed Data Forwarder
 protocol:
 
 - six channels in the order `ax, ay, az, gx, gy, gz`;
 - integer values in micro-SI units (acceleration: micro m/s², angular
   velocity: micro rad/s), as required by the official protocol;
-- nominal stream rate 100 Hz (the IMU hardware ODR is set to 104 Hz with a
-  100 Hz host-facing fetch timer);
+- nominal stream rate 100 Hz (the IMU hardware ODR is set to 120 Hz — the
+  nearest supported LSM6DSV16X ODR — with a 100 Hz host-facing fetch timer);
 - the stream starts automatically after boot — no `label`/`start`/`stop`
   text commands are needed;
 - the USB CDC port carries only binary frames; boot and diagnostic logs go

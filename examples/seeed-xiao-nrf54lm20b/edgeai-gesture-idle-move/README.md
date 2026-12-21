@@ -1,7 +1,7 @@
 # Custom IMU Idle/Move Recognition
 
 This sample runs Nordic Edge AI Lab solution `95957` on the onboard
-LSM6DS3TR-C IMU of the Seeed Studio XIAO nRF54LM20B using the Axon NPU.
+LSM6DSV16X IMU of the Seeed Studio XIAO nRF54LM20B using the Axon NPU.
 
 ```text
 0 = idle

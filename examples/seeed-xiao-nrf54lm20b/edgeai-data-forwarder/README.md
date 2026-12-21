@@ -1,6 +1,6 @@
 # XIAO nRF54LM20B Nordic Edge AI Data Forwarder
 
-This sample streams the XIAO nRF54LM20B onboard LSM6DS3TR-C six-axis IMU at
+This sample streams the XIAO nRF54LM20B onboard LSM6DSV16X six-axis IMU at
 100 Hz over USB CDC ACM using Nordic's official CBOR/COBS-framed Data
 Forwarder protocol, so recordings can be captured with Nordic's Data
 Forwarder Host tool and turned into a custom Edge AI Lab model.
@@ -64,7 +64,7 @@ edgeai-data-forwarder/
 ├── docs/                          Three-stage workflow documentation
 ├── src/protocol/                  Official protocol and generated CBOR encoder
 ├── src/transport/                 USB CDC/UART transport adapter
-├── src/sensor/lsm6dsl.c           XIAO LSM6DS3TR-C wrapper
+├── src/sensor/imu.c               XIAO LSM6DSV16X wrapper
 └── zephyr/                        Board overlay, Kconfig, and build glue
 ```
 

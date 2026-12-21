@@ -36,6 +36,11 @@ def local_platform_spec() -> str:
 def find_platformio_projects(examples_dir: Path) -> list[Path]:
     projects: list[Path] = []
     for ini_path in examples_dir.rglob("platformio.ini"):
+        # Skip dot-directories (editor/tool worktrees like .kilo): they
+        # hold nested copies of real examples and are never examples
+        # themselves.
+        if any(part.startswith(".") for part in ini_path.relative_to(examples_dir).parts[:-1]):
+            continue
         if ini_path.is_file():
             projects.append(ini_path.parent)
     return sorted(set(projects))
@@ -230,7 +235,7 @@ def collect_firmware(
         hex_ = bdir / "firmware.hex"
         # MCUboot-booted boards produce no plain firmware.hex; their flashable
         # output is the imgtool-signed slot0 image declared by the nRF builder
-        # (builder/board_build/nrf/nrf_build.py: $BUILD_DIR/zephyr/
+        # (builder/families/nordic/upload.py: $BUILD_DIR/zephyr/
         # zephyr.signed.bin).
         signed = bdir / "zephyr" / "zephyr.signed.bin"
         src = (
@@ -307,7 +312,11 @@ def build_projects(
     tail_lines: int,
     quiet: bool,
     firmware_out: str | None = None,
+    envs_by_project: dict[Path, list[str | None]] | None = None,
 ) -> int:
+    """Build every project; with envs_by_project only the listed envs of
+    each project (None = a project without [env:] sections), which is how
+    the sharded CI jobs split the envs between them."""
     failures: list[str] = []
     failure_logs: dict[str, Path] = {}
     root = repo_root()
@@ -329,13 +338,14 @@ def build_projects(
         ini_text = ini_path.read_text(encoding="utf-8", errors="replace")
         override = should_override_platform(ini_text) and can_use_local_platform_override()
         envs = extract_env_names(ini_text)
+        selected = None if envs_by_project is None else envs_by_project.get(project_dir, [])
 
         override_conf: Path | None = None
         try:
             if override:
                 override_conf = write_override_project_conf(project_dir, ini_text, local_platform_spec())
 
-            if not quiet:
+            if not quiet and (selected is None or selected):
                 print("\n=== Building", str(rel), "===", flush=True)
                 if should_override_platform(ini_text) and not override:
                     print("(note) local platform override disabled on this host", flush=True)
@@ -343,6 +353,8 @@ def build_projects(
                     print("(CI override) platform -> local repo", flush=True)
 
             if not envs:
+                if selected is not None and None not in selected:
+                    continue
                 log_path: Path | None = None
                 failure_key = f"{rel} (default)"
                 if resolved_log_dir is not None:
@@ -373,6 +385,8 @@ def build_projects(
                 continue
 
             for env in envs:
+                if selected is not None and env not in selected:
+                    continue
                 if not quiet:
                     print(f"--- env: {env} ---", flush=True)
 

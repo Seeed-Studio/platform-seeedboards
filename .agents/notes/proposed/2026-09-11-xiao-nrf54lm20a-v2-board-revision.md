@@ -29,8 +29,8 @@ deltas in revision-suffixed files:
 
 PlatformIO side: new board id `seeed-xiao-nrf54lm20a-v2`
 (`build.zephyr.variant = xiao_nrf54lm20a@2.0.0/nrf54lm20a/cpuapp`,
-`build.zephyr.package = framework-zephyr-nrf54lm20`, `build.mcu = nrf54lm20a`,
-same bootloader/signing block as 20B). The Zephyr board directory is derived
+`build.mcu = nrf54lm20a`, same bootloader/signing block as 20B). The Zephyr
+board directory is derived
 from the variant's first component (before `@` and `/`), which collapses to
 the shared `xiao_nrf54lm20a` directory — no per-board mapping in
 `platform.py`. The 1200-bps DFU upload path keys its CDC identities on the

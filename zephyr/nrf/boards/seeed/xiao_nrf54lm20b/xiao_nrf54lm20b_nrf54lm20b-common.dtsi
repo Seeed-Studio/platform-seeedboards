@@ -123,7 +123,7 @@
 		sw0 = &button0;
 		mcuboot-button0 = &button0;
 		watchdog0 = &wdt31;
-		imu0 = &lsm6ds3tr_c;
+		imu0 = &lsm6dsv16x;
 		dmic20 = &pdm20;
 	};
 };

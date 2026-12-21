@@ -43,7 +43,7 @@ int main(void)
 
 	k_sem_init(&imu_ready_sem, 0, 1);
 	if (imu_init(&imu_config, imu_ready) != STATUS_SUCCESS) {
-		printk("ERROR: failed to initialize the LSM6DS3TR-C IMU\r\n");
+		printk("ERROR: failed to initialize the LSM6DSV16X IMU\r\n");
 		return -1;
 	}
 

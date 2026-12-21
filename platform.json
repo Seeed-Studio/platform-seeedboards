@@ -16,7 +16,7 @@
     "type": "git",
     "url": "https://github.com/Seeed-Studio/platform-seeedboards.git"
   },
-  "version": "1.1.1",
+  "version": "1.2.0",
   "frameworks": {
     "arduino": {
       "script": "builder/frameworks/arduino.py"
@@ -26,7 +26,7 @@
       "script": "builder/frameworks/espidf.py"
     },
     "zephyr": {
-      "package": "framework-zephyr-nrf54lm20",
+      "package": "framework-zephyr",
       "script": "builder/frameworks/zephyr.py"
     }
   },
@@ -101,7 +101,7 @@
     },
     "tool-esp_install": {
       "type": "tool",
-      "optional": false,
+      "optional": true,
       "owner": "seeedstudio",
       "package-version": "5.3.4",
       "version": "https://files.seeedstudio.com/arduino/platformio/esp_install-v5.3.4.zip"
@@ -163,7 +163,8 @@
       "optionalVersions": [
         "~1.70201.0",
         "~1.80201.0",
-        "~1.90201.0"
+        "~1.90201.0",
+        "~1.120301.0"
       ]
     },
     "framework-arduinorenesas-uno": {
@@ -239,23 +240,11 @@
         "~2.50400.0"
       ]
     },
-    "framework-zephyr-nrf54l15": {
+    "framework-zephyr": {
       "type": "framework",
       "optional": true,
       "owner": "platformio",
-      "version": "https://dl.registry.platformio.org/download/platformio/tool/framework-zephyr/3.40201.251021/framework-zephyr-3.40201.251021.tar.gz",
-      "optionalVersions": [
-        "~3.40201.251021"
-      ]
-    },
-    "framework-zephyr-nrf54lm20": {
-      "type": "framework",
-      "optional": true,
-      "owner": "platformio",
-      "version": "https://dl.registry.platformio.org/download/platformio/tool/framework-zephyr/3.40400.260428/framework-zephyr-3.40400.260428.tar.gz",
-      "optionalVersions": [
-        "3.40400.260428"
-      ]
+      "version": "3.40400.260428"
     },
     "tool-adafruit-nrfutil": {
       "owner": "platformio",
@@ -280,6 +269,7 @@
       "version": "~1.90702.0"
     },
     "tool-sreccat": {
+      "optional": true,
       "owner": "platformio",
       "version": "~1.164.0"
     },
@@ -307,6 +297,36 @@
       "type": "framework",
       "optional": true,
       "version": "https://files.seeedstudio.com/arduino/platformio/framework-arduino-silabs-3.0.0.zip"
+    },
+    "framework-arduino-openwch-ch32": {
+      "type": "framework",
+      "optional": true,
+      "owner": "platformio",
+      "version": "https://github.com/openwch/arduino_core_ch32.git#15899f6c6a43904024299a1094974b7450dae146"
+    },
+    "toolchain-riscv": {
+      "type": "toolchain",
+      "optional": true,
+      "owner": "platformio",
+      "version": "https://github.com/Community-PIO-CH32V/toolchain-riscv-windows.git"
+    },
+    "tool-openocd-riscv-wch": {
+      "type": "uploader",
+      "optional": true,
+      "owner": "community-ch32v",
+      "version": "~2.1100.260228"
+    },
+    "tool-wchisp": {
+      "type": "uploader",
+      "optional": true,
+      "owner": "community-ch32v",
+      "version": "~0.23.240914"
+    },
+    "tool-minichlink": {
+      "type": "uploader",
+      "optional": true,
+      "owner": "community-ch32v",
+      "version": "https://github.com/Community-PIO-CH32V/tool-minichlink.git"
     }
   }
 }

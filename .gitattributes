@@ -1,2 +1,7 @@
 # Firmware checksums must be stable across Windows, macOS, and Linux checkouts.
 scripts/factory_reset/*.hex -text
+
+# west runs these launchers directly: the Windows one needs CRLF and the
+# POSIX one LF, whatever the checkout's line-ending settings are.
+zephyr/nrf/boards/seeed/common/usb_dfu/*.cmd text eol=crlf
+zephyr/nrf/boards/seeed/common/usb_dfu/*.sh text eol=lf

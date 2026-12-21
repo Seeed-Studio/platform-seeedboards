@@ -17,5 +17,5 @@ target_sources(app PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../src/main.c"
   "${OFFICIAL_DF_DIR}/src/protocol/protocol.c"
   "${OFFICIAL_DF_DIR}/src/transport/uart.c"
-  "${CMAKE_CURRENT_SOURCE_DIR}/../src/sensor/lsm6dsl.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../src/sensor/imu.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/../src/protocol/data_forwarder_encode.c")

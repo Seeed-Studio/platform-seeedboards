@@ -208,6 +208,27 @@ zephyr_udc0: &usbhs {
 		irq-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
 		status = "okay";
 	};
+
+	/*
+	 * Mixed stock on the late V1.0 boards: the final production batch
+	 * swaps the IMU to the LSM6DSV16X (same I2C address 0x6A, SDO/SA0
+	 * grounded; same INT1 pad P0.06). The node ships disabled so the
+	 * earlier V1.0 stock keeps the LSM6DS3TR-C default; a late-batch
+	 * board turns it on from the application devicetree:
+	 *
+	 *   &lsm6ds3tr_c { status = "disabled"; };
+	 *   &lsm6dsv16x { status = "okay"; };
+	 *   / { aliases { imu0 = &lsm6dsv16x; }; };
+	 *
+	 * The 2.0.0 revision overlay applies exactly this delta. WHO_AM_I
+	 * 0x6A -> 0x70; ODR ladder differs (104/208 Hz not available).
+	 */
+	lsm6dsv16x: lsm6dsv16x@6a {
+		compatible = "st,lsm6dsv16x";
+		reg = <0x6a>;
+		int1-gpios = <&gpio0 6 GPIO_ACTIVE_HIGH>;
+		status = "disabled";
+	};
 };
 
 &adc {
