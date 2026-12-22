@@ -17,7 +17,7 @@
 Platform-side package matrix and debug-tool behavior are owned here
 (inlined from the retired platform_cfg/esp_cfg.py). The ESP32
 tool-expansion logic (pioarduino tool-esp_install / idf_tools.py
-based expansion and local-package preference) moved here from
+based isolated expansion) moved here from
 platform.py and is owned by this family.
 
 Note: keep this module importable without PlatformIO installed — the
@@ -25,6 +25,7 @@ registry (and scripts/ci/verify_board_manifests.py) imports it at module
 load; platformio imports stay inside functions.
 """
 
+import json
 import os
 import shlex
 import subprocess
@@ -46,37 +47,22 @@ def _iter_required_esp_tools(platform):
     ]
 
 
-def _pio():
-    from platformio.package.manager.tool import ToolPackageManager
-    from platformio.proc import get_pythonexe_path
-    from platformio.project.config import ProjectConfig
-    return ToolPackageManager, get_pythonexe_path, ProjectConfig
-
-
-def _get_packages_dir():
-    _, _, ProjectConfig = _pio()
-    config = ProjectConfig.get_instance()
-    return config.get("platformio", "packages_dir")
-
-
 def _parse_python_deps(source):
-    """Extract the python_deps dict literal from penv_setup.py source
-    WITHOUT executing it (ast only). Returns {} when absent or not a
-    literal dict."""
+    """Read dependency declarations without executing upstream setup code."""
     import ast
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return {}
+    tree = ast.parse(source)
     for node in tree.body:
-        if not isinstance(node, ast.Assign):
-            continue
-        for target in node.targets:
-            if isinstance(target, ast.Name) and target.id == "python_deps":
-                try:
-                    return dict(ast.literal_eval(node.value))
-                except ValueError:
-                    return {}
+        if isinstance(node, ast.Assign) and any(
+                isinstance(t, ast.Name) and t.id == "python_deps" for t in node.targets):
+            result = {}
+            for key, value in zip(node.value.keys, node.value.values):
+                if isinstance(value, ast.IfExp):
+                    # The pinned upstream only branches for Windows ARM64.
+                    import sysconfig
+                    arm64 = sys.platform == "win32" and sysconfig.get_platform() == "win-arm64"
+                    value = value.orelse if arm64 else value.body
+                result[ast.literal_eval(key)] = ast.literal_eval(value)
+            return result
     return {}
 
 
@@ -90,8 +76,7 @@ class Esp32Family(ChipFamily):
     #      modules via env.PioPlatform().get_dir() (families/upstream.py)
     #   2. setup_python_env        — upstream main.py calls it on the
     #      host platform object
-    #   3. _expand_stub_tools_via_upstream — upstream platform exposes
-    #      install_tool()
+    #   3. _expand_stub_tools_via_upstream — selected tools.json files are expanded in isolated directories
     #   4. seed_penv_deps          — upstream builder imports the seeded
     #      packages and declares them in penv_setup.python_deps
     #   5. _ensure_idf_uv          — upstream espidf.py creates the IDF
@@ -99,7 +84,7 @@ class Esp32Family(ChipFamily):
     upstream_platform = "espressif32"
     upstream_version = (
         "https://github.com/pioarduino/platform-espressif32.git"
-        "#b58b4492b841f3518768753443f7d2e9bd1df794"  # 55.03.312
+        "#23ebbebac3f515c481396c69217d0eca4f0dfa37"  # 61.04.00
     )
     # Dropped from the package table by the RISC-V-only row of
     # MCU_TOOLCHAINS.
@@ -127,19 +112,15 @@ class Esp32Family(ChipFamily):
     # already-installed check. Version constraints come from upstream,
     # so bumping them is not maintained here. Only what the upstream
     # builder imports at build time is seeded; the rest of its list is
-    # tooling we do not run (pioarduino, zopfli) or, for esptool, code
-    # the build never reaches.
+    # optional tooling. esptool itself is launched from its declared package.
     PENV_SEED = {
-        "littlefs-python": "littlefs",
-        "fatfs-ng": "fatfs",
-        "pyyaml": "yaml",
-        # esptool runtime deps: the stub-expanded tool-esptoolpy copy
-        # brings no bundled Python deps, so rich-click (CLI formatting)
-        # and intelhex (image merge / bootloader generation) are seeded
-        # here — constraints from the upstream list, no local pin.
-        "rich-click": "rich_click",
-        "intelhex": "intelhex",
+        "littlefs-python": "littlefs", "fatfs-ng": "fatfs", "pyyaml": "yaml",
+        "rich-click": "rich_click", "intelhex": "intelhex", "rich": "rich",
+        "cryptography": "cryptography", "certifi": "certifi", "ecdsa": "ecdsa",
+        "bitstring": "bitstring", "reedsolo": "reedsolo", "pyelftools": "elftools",
+        "esp-idf-size": "esp_idf_size", "esp-coredump": "esp_coredump",
     }
+
     # penv tools the upstream ESP-IDF builder runs without declaring
     # them: espidf.py creates its IDF virtual environment with the
     # penv's `uv` at <core_dir>/penv (a path it composes itself).
@@ -176,9 +157,16 @@ class Esp32Family(ChipFamily):
             if package_name in platform.packages:
                 platform.packages[package_name]["optional"] = False
 
-        _mark_required("framework-arduinoespressif32")
-        _mark_required("framework-arduinoespressif32-libs")
-        _mark_required("esp32-arduino-libs")
+        frameworks = variables.get("pioframework", [])
+        if sys.version_info < (3, 10):
+            raise RuntimeError("The ESP32 builder requires Python 3.10 or newer")
+        import platformio
+        from packaging.version import Version
+        if Version(platformio.__version__) < Version("6.2.0"):
+            raise RuntimeError("The ESP32 builder requires pioarduino Core 6.2.0 or newer")
+        if "arduino" in frameworks:
+            _mark_required("framework-arduinoespressif32")
+            _mark_required("framework-arduinoespressif32-libs")
         _mark_required("tool-esptoolpy")
         _mark_required("tool-esp_install")
 
@@ -205,21 +193,17 @@ class Esp32Family(ChipFamily):
         if mcu == "esp32c61":
             _mark_required("framework-arduino-c61-skeleton-lib")
 
-        # The upstream espidf builder drives CMake/Ninja itself; the old
-        # local snapshot never activated them (no espidf consumer existed
-        # on this platform until now).
-        if "espidf" in variables.get("pioframework", []):
+        # CMake and Ninja also serve Zephyr. Select pioarduino's versions
+        # only for ESP-IDF builds, including Arduino as an IDF component.
+        upstream = ensure_upstream(self)
+        if "espidf" in frameworks:
+            with open(join(upstream, "platform.json"), encoding="utf-8") as fp:
+                packages = json.load(fp)["packages"]
             for name in ("tool-cmake", "tool-ninja"):
-                if name in platform.packages:
-                    platform.packages[name]["optional"] = False
-        # Every ESP32 build runs the upstream builder skeleton, so ensure
-        # the locked checkout is present unconditionally (see
-        # families/upstream.py).
-        ensure_upstream(self)
+                platform.packages[name] = dict(packages[name], optional=False)
         self.seed_penv_deps()
-        if "espidf" in variables.get("pioframework", []):
+        if "espidf" in frameworks:
             self._ensure_idf_uv()
-        self._prefer_local_esp_tools(platform)
 
     def post_configure_packages(self, platform, variables, targets):
         return self._expand_stub_tools_via_upstream(platform)
@@ -358,71 +342,49 @@ class Esp32Family(ChipFamily):
 
     # -- ESP stub-package expansion -------------------------------------
 
-    @staticmethod
-    def _prefer_local_esp_tools(platform):
-        packages_dir = Path(_get_packages_dir())
-        if not packages_dir.exists():
-            return
-
-        for tool_name in _iter_required_esp_tools(platform):
-            pkg_meta = packages_dir / tool_name / "package.json"
-            if pkg_meta.exists() and tool_name in platform.packages:
-                platform.packages[tool_name]["version"] = str(packages_dir / tool_name)
-                platform.packages[tool_name]["optional"] = False
-
     def _expand_stub_tools_via_upstream(self, platform):
-        """Expand stub packages through the upstream platform's installer
-        API — class-level reuse, no local copy of the expansion logic
-        (handbook 4.4).
+        """Expand selected stubs in version-specific staging directories.
 
-        A stub is a toolchain/uploader zip that PIO installs as
-        package.json + tools.json only (the real payload is described in
-        tools.json). pioarduino's own Espressif32Platform.install_tool()
-        knows how to expand one: it runs tool-esp_install's idf_tools.py,
-        REMOVES the stub directory, and installs the expanded payload
-        back into the packages dir — which also fixes the stub-shadowing
-        gap the old local copy of this logic had. Afterwards our manifest
-        entries are linked to the expanded local copies so the core never
-        re-downloads the stub. Returns True when our package table
-        changed and the platform should re-run its super configuration.
+        Never invoke upstream install_tool(), whose cleanup removes other
+        versions from the shared packages directory. Use the pinned installer
+        as a subprocess and leave package-manager-owned stubs untouched.
         """
-        packages_dir = _get_packages_dir()
-        stub_names = [
-            name for name in _iter_required_esp_tools(platform)
-            if os.path.isfile(join(packages_dir, name, "tools.json"))
-        ]
-        if not stub_names:
+        import hashlib
+        import shutil
+        from platformio.proc import get_pythonexe_path
+        from platformio.project.config import ProjectConfig
+
+        core = Path(ProjectConfig.get_instance().get("platformio", "core_dir"))
+        installer = platform.get_package_dir("tool-esp_install")
+        # Configuration also runs before dependency installation and for clean.
+        # Defer expansion until the selected installer version is installed.
+        if not installer:
             return False
-
-        target_dir = upstream_dir(self)
-        if not os.path.isfile(join(target_dir, "platform.json")):
-            print("Warning: upstream '%s' platform not installed; cannot "
-                  "expand stub packages: %s"
-                  % (self.upstream_platform, ", ".join(stub_names)))
-            return False
-
-        try:
-            from platformio.platform.factory import PlatformFactory
-            upstream = PlatformFactory.new(target_dir)
-            for name in stub_names:
-                if name not in upstream.packages:
-                    print("Warning: upstream platform does not declare "
-                          "'%s'; stub left unexpanded" % name)
-                    continue
-                upstream.install_tool(name)
-        except Exception as e:
-            print("Warning: upstream stub expansion failed: %s" % e)
-
         changed = False
-        for name in stub_names:
-            pkg_dir = join(packages_dir, name)
-            expanded = (os.path.isfile(join(pkg_dir, "package.json"))
-                        and not os.path.isfile(join(pkg_dir, "tools.json")))
-            if expanded and name in platform.packages:
-                if platform.packages[name].get("version") != pkg_dir:
-                    changed = True
-                platform.packages[name]["version"] = pkg_dir
-                platform.packages[name]["optional"] = False
+        for name in _iter_required_esp_tools(platform):
+            pkg = platform.get_package_dir(name)
+            if not pkg or not (Path(pkg) / "tools.json").is_file():
+                continue
+            pkg = Path(pkg)
+            key = hashlib.sha256((pkg / "tools.json").read_bytes()).hexdigest()[:16]
+            stage = core / "seeed-esp-tools" / name / key
+            payload = stage / "tools" / name
+            if not (payload / "package.json").is_file():
+                stage.mkdir(parents=True, exist_ok=True)
+                child_env = dict(os.environ, IDF_TOOLS_PATH=str(stage))
+                subprocess.run([
+                    get_pythonexe_path(), join(installer, "tools", "idf_tools.py"),
+                    "--non-interactive", "--tools-json", str(pkg / "tools.json"),
+                    "install"], env=child_env, check=True)
+                if not payload.is_dir():
+                    raise RuntimeError("Installer produced no payload for %s" % name)
+                shutil.copyfile(pkg / "package.json", payload / "package.json")
+            platform.packages[name]["version"] = "symlink://" + str(payload)
+            # Build configuration also runs after dependency installation. Register
+            # a newly expanded payload now so this same invocation can resolve it.
+            if not platform.get_package_dir(name):
+                platform.install_package(name)
+            changed = True
         return changed
 
     # -- builder side ----------------------------------------------------
@@ -451,6 +413,14 @@ class Esp32Family(ChipFamily):
         run through the launcher _resolve_esptool generates: the upstream
         builder execs OBJCOPY directly (no $PYTHONEXE prefix), so it must
         be a real executable path."""
+        # main.py imports this module before the framework dispatcher runs.
+        import importlib.util
+        if "penv_setup" not in sys.modules:
+            spec = importlib.util.spec_from_file_location(
+                "penv_setup", join(upstream_dir(self), "builder", "penv_setup.py"))
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            sys.modules["penv_setup"] = module
         penv_python = getattr(platform, "_penv_python", None)
         esptool_path = getattr(platform, "_esptool_path", None)
         if not penv_python:
@@ -487,11 +457,13 @@ class Esp32Family(ChipFamily):
         return self._write_esptool_wrapper(pkg_dir, penv_python)
 
     @staticmethod
-    def _esptool_wrapper_path():
+    def _esptool_wrapper_path(esptool_pkg_dir, penv_python):
         from platformio.project.config import ProjectConfig
+        import hashlib
         core_dir = ProjectConfig.get_instance().get("platformio", "core_dir")
+        key = hashlib.sha256((esptool_pkg_dir + "\0" + penv_python).encode()).hexdigest()[:16]
         wrapper = "esptool.cmd" if sys.platform == "win32" else "esptool"
-        return join(core_dir, ".cache", "esptool-wrapper", wrapper)
+        return join(core_dir, ".cache", "esptool-wrapper", key, wrapper)
 
     def _write_esptool_wrapper(self, esptool_pkg_dir, penv_python):
         """(Re)create the esptool launcher under the core cache dir.
@@ -511,7 +483,7 @@ class Esp32Family(ChipFamily):
                     'export PYTHONPATH\n'
                     'exec %s -m esptool "$@"\n'
                     % (shlex.quote(esptool_pkg_dir), shlex.quote(penv_python)))
-        wrapper = self._esptool_wrapper_path()
+        wrapper = self._esptool_wrapper_path(esptool_pkg_dir, penv_python)
         try:
             os.makedirs(os.path.dirname(wrapper), exist_ok=True)
             try:
@@ -544,7 +516,7 @@ class Esp32Family(ChipFamily):
         if upstream_deps is None:
             return
 
-        _, get_pythonexe_path, _ = _pio()
+        from platformio.proc import get_pythonexe_path
         python_exe = get_pythonexe_path()
         if not python_exe:
             return
@@ -553,10 +525,15 @@ class Esp32Family(ChipFamily):
             # interpreter may already have the module (preseeded on CI,
             # or a plain `pip install platformio` env) while the penv
             # that actually runs the upstream builder's tools does not.
-            if self._penv_can_import(python_exe, module):
-                continue
             constraint = upstream_deps.get(pip_name, "")
-            self._pip_install(python_exe, pip_name + constraint)
+            probe = subprocess.run([python_exe, "-c",
+                "from importlib.metadata import version; from packaging.specifiers import SpecifierSet; "
+                "import sys; sys.exit(0 if version(sys.argv[1]) in SpecifierSet(sys.argv[2]) else 1)",
+                pip_name, constraint], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if probe.returncode == 0 and self._penv_can_import(python_exe, module):
+                continue
+            if not self._pip_install(python_exe, pip_name + constraint):
+                raise RuntimeError("Cannot satisfy upstream dependency " + pip_name + constraint)
 
     @staticmethod
     def _pip_install(python_exe, requirement):

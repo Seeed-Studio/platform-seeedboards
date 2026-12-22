@@ -35,83 +35,87 @@
       "type": "framework",
       "optional": true,
       "owner": "espressif",
-      "version": "https://github.com/espressif/arduino-esp32/releases/download/3.3.7/esp32-core-3.3.7.tar.xz"
+      "version": "https://github.com/espressif/arduino-esp32/releases/download/4.0.0/esp32-core-4.0.0.tar.xz"
     },
     "framework-arduinoespressif32-libs": {
       "type": "framework",
       "optional": true,
       "owner": "espressif",
-      "version": "https://github.com/espressif/arduino-esp32/releases/download/3.3.7/esp32-core-3.3.7-libs.tar.xz"
+      "version": "https://github.com/espressif/arduino-esp32/releases/download/4.0.0/esp32-core-4.0.0-libs.tar.xz"
     },
     "framework-arduino-c2-skeleton-lib": {
       "type": "framework",
       "optional": true,
       "owner": "espressif",
-      "version": "https://github.com/pioarduino/platform-espressif32/releases/download/c2-skeleton/c2_87912cd291_compile_skeleton.zip"
+      "version": "https://github.com/pioarduino/platform-espressif32/releases/download/c2-skeleton/c2_580f0204ea_compile_skeleton.zip"
     },
     "framework-arduino-c61-skeleton-lib": {
       "type": "framework",
       "optional": true,
       "owner": "espressif",
-      "version": "https://github.com/pioarduino/platform-espressif32/releases/download/c61-skeleton/c61_87912cd291_compile_skeleton.zip"
+      "version": "https://github.com/pioarduino/platform-espressif32/releases/download/c61-skeleton/c61_580f0204ea_compile_skeleton.zip"
     },
     "framework-espidf": {
       "type": "framework",
       "optional": true,
-      "owner": "platformio",
-      "version": "~3.50503.0"
+      "owner": "pioarduino",
+      "version": "https://github.com/pioarduino/esp-idf/releases/download/v6.1.1/esp-idf-v6.1.1.tar.xz"
     },
     "toolchain-xtensa-esp-elf": {
       "type": "toolchain",
       "optional": true,
-      "owner": "platformio",
-      "version": "14.2.0+20251107"
+      "owner": "pioarduino",
+      "package-version": "15.2.0+20251204",
+      "version": "https://github.com/pioarduino/registry/releases/download/0.0.1/xtensa-esp-elf-15.2.0_20251204.zip"
     },
     "toolchain-riscv32-esp": {
       "type": "toolchain",
       "optional": true,
-      "owner": "platformio",
-      "version": "14.2.0+20251107"
+      "owner": "pioarduino",
+      "package-version": "15.2.0+20251204",
+      "version": "https://github.com/pioarduino/registry/releases/download/0.0.1/riscv32-esp-elf-15.2.0_20251204.zip"
     },
     "toolchain-esp32ulp": {
       "type": "toolchain",
       "optional": true,
-      "owner": "seeedstudio",
+      "owner": "pioarduino",
       "package-version": "2.38.0+20240113",
-      "version": "https://files.seeedstudio.com/arduino/platformio/esp32ulp-elf-2.38_20240113.zip"
+      "version": "https://github.com/pioarduino/registry/releases/download/0.0.1/esp32ulp-elf-2.38_20240113.zip"
     },
     "tool-xtensa-esp-elf-gdb": {
       "type": "debugger",
       "optional": true,
-      "owner": "platformio",
-      "version": "14.2.0+20240403"
+      "owner": "pioarduino",
+      "package-version": "17.1.0+20260402",
+      "version": "https://github.com/pioarduino/registry/releases/download/0.0.1/xtensa-esp-gdb-17.1_20260402.zip"
     },
     "tool-riscv32-esp-elf-gdb": {
       "type": "debugger",
       "optional": true,
-      "owner": "platformio",
-      "version": "14.2.0+20240403"
+      "owner": "pioarduino",
+      "package-version": "17.1.0+20260402",
+      "version": "https://github.com/pioarduino/registry/releases/download/0.0.1/riscv32-esp-gdb-17.1_20260402.zip"
     },
     "tool-esptoolpy": {
       "type": "uploader",
       "optional": true,
       "owner": "pioarduino",
-      "package-version": "5.1.2",
-      "version": "https://github.com/pioarduino/esptool/releases/download/v5.1.2/esptool.zip"
+      "package-version": "5.6.0",
+      "version": "https://github.com/pioarduino/registry/releases/download/0.0.1/esptoolpy-v5.6.0.zip"
     },
     "tool-esp_install": {
       "type": "tool",
       "optional": true,
-      "owner": "seeedstudio",
-      "package-version": "5.3.4",
-      "version": "https://files.seeedstudio.com/arduino/platformio/esp_install-v5.3.4.zip"
+      "owner": "pioarduino",
+      "package-version": "5.3.5",
+      "version": "https://github.com/pioarduino/esp_install/releases/download/v5.3.5/esp_install-v5.3.5.zip"
     },
     "tool-esp-rom-elfs": {
       "type": "tool",
       "optional": true,
       "owner": "pioarduino",
-      "package-version": "2024.10.11",
-      "version": "https://github.com/pioarduino/registry/releases/download/0.0.1/esp-rom-elfs-20241011.zip"
+      "package-version": "2026.05.28",
+      "version": "https://github.com/pioarduino/registry/releases/download/0.0.1/esp-rom-elfs-20260528.zip"
     },
     "tool-dfuutil-arduino": {
       "type": "uploader",
@@ -122,8 +126,9 @@
     "tool-openocd-esp32": {
       "type": "debugger",
       "optional": true,
-      "owner": "platformio",
-      "version": "~2.1100.0"
+      "owner": "pioarduino",
+      "package-version": "2.1200.20260831",
+      "version": "https://github.com/pioarduino/registry/releases/download/0.0.1/openocd-v0.12.0-esp32-20260831.zip"
     },
     "tool-mklittlefs": {
       "optional": true,

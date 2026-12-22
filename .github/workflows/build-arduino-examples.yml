@@ -60,6 +60,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
+            ~/.platformio/seeed-esp-tools
             ~/.platformio/seeed-upstream
             ~/.platformio/platforms
             ~/.platformio/packages
@@ -78,8 +79,11 @@ jobs:
             ~/.platformio/tools
           key: ${{ runner.os }}-platformio-${{ hashFiles('.github/workflows/build-arduino-examples.yml') }}
 
-      - name: Install PlatformIO
-        run: python -m pip install --upgrade pip platformio
+      - name: Install pioarduino Core
+        run: |
+          python -m venv ~/.platformio/penv
+          ~/.platformio/penv/bin/python -m pip install --upgrade pip "pioarduino==6.2.0"
+          echo "$HOME/.platformio/penv/bin" >> "$GITHUB_PATH"
 
       - name: Run unit tests
         run: |
