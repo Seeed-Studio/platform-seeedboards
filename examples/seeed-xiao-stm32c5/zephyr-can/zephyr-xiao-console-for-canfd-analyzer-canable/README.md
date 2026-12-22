@@ -63,9 +63,9 @@ presses scroll a long FD payload and a double click returns to the frozen list.
 
 ### Displayed state
 
-- **TX** counts frames sent by the device to the CAN bus (USB → CAN); **RX**
-  counts frames received from CAN (CAN → USB). Both counters start at zero after
-  reset.
+- **TX** counts frames submitted by the USB host to the CAN controller (USB →
+  CAN); **RX** counts frames received from CAN (CAN → USB). Both counters start
+  at zero after reset. TX submission does not guarantee a later bus ACK.
 - **TEC/REC** come from the Zephyr CAN controller state. The error display also
   indicates bus-off.
 - **MOUNTED** means the host has configured and started the gs_usb CAN channel.
@@ -271,15 +271,16 @@ USB/CAN options are in `zephyr/prj.conf`; device-tree changes are in
 - `CONFIG_CAN=y` and `CONFIG_CAN_FD_MODE=y` enable FDCAN2 with CAN FD.
 - `app.overlay` creates `gs_usb0`, repurposes SPI3 for the write-only panel,
   disables ADC1 to release PB0/PA2/PA3, and routes the console to USART1.
-- `src/ui_data.c` maintains the UI snapshots and 16-entry frame history. It is
-  fed by the gs_usb `.frame`, `.config` and `.event` callbacks registered in
-  `src/main.c`.
+- `src/ui_data.c` maintains the UI snapshots and 16-entry frame history. The
+  example-local CAN proxy supplies TX/RX frames and host configuration, while
+  CANnectivity's upstream `.event` callback supplies USB channel state.
 
 ## Source layout
 
 | Path | Responsibility |
 |---|---|
 | `src/main.c` | gs_usb registration, CAN channel selection and LVGL main loop |
+| `src/can_console_proxy.c`, `src/can_console_proxy.h` | Example-local CAN device that forwards the full CAN API and observes UI data |
 | `src/usb.c` | CANnectivity USB descriptors, initialization and host identification |
 | `src/ui_data.c`, `src/ui_data.h` | Thread-safe UI snapshots, counters and frame-history ring |
 | `src/lv_ui_stats.c` | STATS screen |
@@ -296,12 +297,17 @@ USB/CAN options are in `zephyr/prj.conf`; device-tree changes are in
 
 ## Implementation notes
 
-- The `.frame` and `.config` hooks are local additions in this repository's
-  vendored CANnectivity module at `zephyr/modules/cannectivity/`; `.event` is an
-  upstream hook. `set_modules.py` points `ZEPHYR_EXTRA_MODULES` at that module by
-  default. Set `CANNECTIVITY_MODULE` to use a different compatible checkout.
-- Edit the source module under `zephyr/modules/cannectivity/`, not the copy under
-  the framework package's `_pio/modules/`; the build regenerates that copy.
+- CANnectivity remains unmodified. `src/can_console_proxy.c` registers an
+  example-local Zephyr CAN device between CANnectivity and the real
+  `zephyr,canbus` controller. It forwards the complete `can_driver_api`, records
+  host-submitted TX frames, mirrors RX frames through independent filters, and
+  captures timing/mode/start updates for CONFIG. Only the upstream `.event`
+  callback is registered in `src/main.c`.
+- The proxy is compiled only by this example. Other examples continue to pass
+  their real CAN controller directly to CANnectivity or their own application.
+- `set_modules.py` points `ZEPHYR_EXTRA_MODULES` at the unmodified CANnectivity
+  module by default. Set `CANNECTIVITY_MODULE` to use a different compatible
+  checkout.
 - LVGL v8.4 is vendored under `src/lvgl` to match the reference Keil UI. The
   platform's Zephyr LVGL v9 module is not used (`CONFIG_LVGL` remains unset).
 - The panel uses RGB565 high-byte-first over 8-bit SPI. `LV_COLOR_16_SWAP=1` is

@@ -1,0 +1,271 @@
+/*
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Transparent CAN driver proxy for the AMOLED console.
+ *
+ * CANnectivity uses this device exactly like a regular Zephyr CAN controller.
+ * The proxy forwards every operation to the real zephyr,canbus controller and
+ * records the TX/RX/configuration data needed by the UI. No CANnectivity or
+ * STM32 CAN driver sources are changed.
+ */
+
+#include "can_console_proxy.h"
+#include "ui_data.h"
+
+#include <errno.h>
+#include <stdint.h>
+
+#include <zephyr/devicetree.h>
+#include <zephyr/drivers/can.h>
+#include <zephyr/logging/log.h>
+
+LOG_MODULE_REGISTER(can_console_proxy, CONFIG_CANNECTIVITY_LOG_LEVEL);
+
+struct can_console_proxy_data {
+	/* Zephyr's can_get_mode() accesses this common structure directly. */
+	struct can_driver_data common;
+	const struct device *real_can;
+	uint32_t nominal_kbps;
+	uint32_t data_kbps;
+};
+
+static struct can_console_proxy_data proxy_data;
+
+static struct can_console_proxy_data *proxy_data_get(const struct device *dev)
+{
+	return dev->data;
+}
+
+static uint32_t proxy_timing_kbps(const struct device *real_can,
+					 const struct can_timing *timing)
+{
+	uint32_t core_clock;
+	uint32_t time_quanta;
+
+	if ((timing == NULL) || (timing->prescaler == 0U)) {
+		return 0U;
+	}
+
+	time_quanta = 1U + timing->prop_seg + timing->phase_seg1 + timing->phase_seg2;
+	if ((time_quanta == 0U) ||
+	    (can_get_core_clock(real_can, &core_clock) != 0) || (core_clock == 0U)) {
+		return 0U;
+	}
+
+	return core_clock / timing->prescaler / time_quanta / 1000U;
+}
+
+static int proxy_get_capabilities(const struct device *dev, can_mode_t *cap)
+{
+	return can_get_capabilities(proxy_data_get(dev)->real_can, cap);
+}
+
+static int proxy_start(const struct device *dev)
+{
+	struct can_console_proxy_data *data = proxy_data_get(dev);
+	int err;
+
+	err = can_start(data->real_can);
+	if (err == 0) {
+		data->common.started = true;
+		ui_data_set_config(data->common.mode, data->nominal_kbps, data->data_kbps);
+	}
+
+	return err;
+}
+
+static int proxy_stop(const struct device *dev)
+{
+	struct can_console_proxy_data *data = proxy_data_get(dev);
+	int err;
+
+	err = can_stop(data->real_can);
+	if (err == 0) {
+		data->common.started = false;
+	}
+
+	return err;
+}
+
+static int proxy_set_mode(const struct device *dev, can_mode_t mode)
+{
+	struct can_console_proxy_data *data = proxy_data_get(dev);
+	int err;
+
+	err = can_set_mode(data->real_can, mode);
+	if (err == 0) {
+		data->common.mode = mode;
+	}
+
+	return err;
+}
+
+static int proxy_set_timing(const struct device *dev, const struct can_timing *timing)
+{
+	struct can_console_proxy_data *data = proxy_data_get(dev);
+	int err;
+
+	err = can_set_timing(data->real_can, timing);
+	if (err == 0) {
+		data->nominal_kbps = proxy_timing_kbps(data->real_can, timing);
+	}
+
+	return err;
+}
+
+#ifdef CONFIG_CAN_FD_MODE
+static int proxy_set_timing_data(const struct device *dev, const struct can_timing *timing)
+{
+	struct can_console_proxy_data *data = proxy_data_get(dev);
+	int err;
+
+	err = can_set_timing_data(data->real_can, timing);
+	if (err == 0) {
+		data->data_kbps = proxy_timing_kbps(data->real_can, timing);
+	}
+
+	return err;
+}
+#endif /* CONFIG_CAN_FD_MODE */
+
+static int proxy_send(const struct device *dev, const struct can_frame *frame,
+		      k_timeout_t timeout, can_tx_callback_t callback, void *user_data)
+{
+	struct can_console_proxy_data *data = proxy_data_get(dev);
+
+	/* Preserve the existing UI semantics: TX means submitted by the USB host. */
+	ui_data_record_frame(true, frame);
+
+	/* Keep CANnectivity's completion callback and user data unchanged. */
+	return can_send(data->real_can, frame, timeout, callback, user_data);
+}
+
+static int proxy_add_rx_filter(const struct device *dev, can_rx_callback_t callback,
+			       void *user_data, const struct can_filter *filter)
+{
+	return can_add_rx_filter(proxy_data_get(dev)->real_can, callback, user_data, filter);
+}
+
+static void proxy_remove_rx_filter(const struct device *dev, int filter_id)
+{
+	can_remove_rx_filter(proxy_data_get(dev)->real_can, filter_id);
+}
+
+#ifdef CONFIG_CAN_MANUAL_RECOVERY_MODE
+static int proxy_recover(const struct device *dev, k_timeout_t timeout)
+{
+	return can_recover(proxy_data_get(dev)->real_can, timeout);
+}
+#endif /* CONFIG_CAN_MANUAL_RECOVERY_MODE */
+
+static int proxy_get_state(const struct device *dev, enum can_state *state,
+			   struct can_bus_err_cnt *err_cnt)
+{
+	return can_get_state(proxy_data_get(dev)->real_can, state, err_cnt);
+}
+
+static void proxy_set_state_change_callback(const struct device *dev,
+					    can_state_change_callback_t callback,
+					    void *user_data)
+{
+	struct can_console_proxy_data *data = proxy_data_get(dev);
+
+	data->common.state_change_cb = callback;
+	data->common.state_change_cb_user_data = user_data;
+	can_set_state_change_callback(data->real_can, callback, user_data);
+}
+
+static int proxy_get_core_clock(const struct device *dev, uint32_t *rate)
+{
+	return can_get_core_clock(proxy_data_get(dev)->real_can, rate);
+}
+
+static int proxy_get_max_filters(const struct device *dev, bool ide)
+{
+	return can_get_max_filters(proxy_data_get(dev)->real_can, ide);
+}
+
+static struct can_driver_api proxy_api = {
+	.get_capabilities = proxy_get_capabilities,
+	.start = proxy_start,
+	.stop = proxy_stop,
+	.set_mode = proxy_set_mode,
+	.set_timing = proxy_set_timing,
+	.send = proxy_send,
+	.add_rx_filter = proxy_add_rx_filter,
+	.remove_rx_filter = proxy_remove_rx_filter,
+#ifdef CONFIG_CAN_MANUAL_RECOVERY_MODE
+	.recover = proxy_recover,
+#endif
+	.get_state = proxy_get_state,
+	.set_state_change_callback = proxy_set_state_change_callback,
+	.get_core_clock = proxy_get_core_clock,
+	.get_max_filters = proxy_get_max_filters,
+#ifdef CONFIG_CAN_FD_MODE
+	.set_timing_data = proxy_set_timing_data,
+#endif
+};
+
+static void proxy_ui_rx_callback(const struct device *dev, struct can_frame *frame,
+				 void *user_data)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(user_data);
+
+	/* This may run in ISR context: only copy data and update counters/history. */
+	ui_data_record_frame(false, frame);
+}
+
+static int can_console_proxy_init(const struct device *dev)
+{
+	static const struct can_filter ui_filters[] = {
+		{ .id = 0U, .mask = 0U, .flags = 0U },
+		{ .id = 0U, .mask = 0U, .flags = CAN_FILTER_IDE },
+	};
+	const struct can_driver_api *real_api;
+	struct can_console_proxy_data *data = dev->data;
+	const struct device *real_can = DEVICE_DT_GET(DT_CHOSEN(zephyr_canbus));
+	int filter_id;
+	size_t i;
+
+	if (!device_is_ready(real_can)) {
+		LOG_ERR("real CAN controller is not ready");
+		return -ENODEV;
+	}
+
+	real_api = DEVICE_API_GET(can, real_can);
+	data->real_can = real_can;
+	data->common.mode = CAN_MODE_NORMAL;
+	data->common.started = false;
+
+	/* CAN timing limits are data fields in can_driver_api, not function calls. */
+	proxy_api.timing_min = real_api->timing_min;
+	proxy_api.timing_max = real_api->timing_max;
+#ifdef CONFIG_CAN_FD_MODE
+	proxy_api.timing_data_min = real_api->timing_data_min;
+	proxy_api.timing_data_max = real_api->timing_data_max;
+#endif
+
+	/* Independent filters let the UI and CANnectivity receive the same frames. */
+	for (i = 0U; i < ARRAY_SIZE(ui_filters); i++) {
+		filter_id = can_add_rx_filter(real_can, proxy_ui_rx_callback, NULL, &ui_filters[i]);
+		if (filter_id < 0) {
+			LOG_ERR("failed to add UI RX filter %u: %d", i, filter_id);
+			return filter_id;
+		}
+	}
+
+	LOG_INF("CAN console proxy attached to %s", real_can->name);
+	return 0;
+}
+
+DEVICE_DECLARE(can_console_proxy);
+
+const struct device *can_console_proxy_get(void)
+{
+	return DEVICE_GET(can_console_proxy);
+}
+
+/* Run after the real CAN controller (CONFIG_CAN_INIT_PRIORITY). */
+DEVICE_DEFINE(can_console_proxy, "can_console_proxy", can_console_proxy_init,
+	      NULL, &proxy_data, NULL, POST_KERNEL, 99, &proxy_api);

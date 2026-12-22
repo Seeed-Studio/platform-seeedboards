@@ -22,6 +22,7 @@ target_sources(app PRIVATE
   ../src/usb.c
   ../src/sh8501a.c
   ../src/lv_port_disp.c
+  ../src/can_console_proxy.c
   ../src/ui_data.c
   ../src/lv_ui_pages.c
   ../src/lv_ui_stats.c

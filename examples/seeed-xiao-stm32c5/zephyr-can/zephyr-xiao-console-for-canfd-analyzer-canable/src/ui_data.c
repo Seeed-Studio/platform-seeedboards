@@ -1,11 +1,11 @@
 /*
  * ui_data.c — Zephyr-native CAN/USB data provider for the LVGL 3-page UI.
  *
- * Backing state is filled from the CANnectivity gs_usb module's optional
- * frame/config/event callbacks (see gs_usb.h for the hook types) and read back
- * by the LVGL timers on the main thread. Counters are atomic; the frame-history
- * ring, config snapshot and USB state are guarded by a spinlock so the gs_usb
- * RX/TX threads (or the CAN driver's RX callback) can update them safely.
+ * Backing state is filled by the example-local CAN proxy and CANnectivity's
+ * upstream event callback, then read by the LVGL timers on the main thread.
+ * Counters are atomic; the frame-history ring, config snapshot and USB state
+ * are guarded by a spinlock so CAN driver callbacks and gs_usb threads can
+ * update them safely.
  */
 
 #include "ui_data.h"
@@ -38,16 +38,11 @@ void ui_data_init(const struct device *can_dev)
 	s_usb = UI_USB_NO_HOST;
 }
 
-int ui_data_frame_cb(const struct device *dev, uint16_t ch, bool is_tx,
-		     const struct can_frame *frame, void *user_data)
+void ui_data_record_frame(bool is_tx, const struct can_frame *frame)
 {
 	ui_hist_t e;
 	k_spinlock_key_t key;
 	uint8_t n;
-
-	ARG_UNUSED(dev);
-	ARG_UNUSED(ch);
-	ARG_UNUSED(user_data);
 
 	if (is_tx) {
 		atomic_inc(&s_tx_cnt);
@@ -72,39 +67,30 @@ int ui_data_frame_cb(const struct device *dev, uint16_t ch, bool is_tx,
 	s_hist[s_hidx % UI_HIST_DEPTH] = e;
 	s_hidx++;
 	k_spin_unlock(&s_lock, key);
-
-	return 0;
 }
 
-int ui_data_config_cb(const struct device *dev, uint16_t ch, uint32_t mode_flags,
-		      uint32_t nominal_kbps, uint32_t data_kbps, void *user_data)
+void ui_data_set_config(can_mode_t mode, uint32_t nominal_kbps, uint32_t data_kbps)
 {
 	k_spinlock_key_t key;
 
-	ARG_UNUSED(dev);
-	ARG_UNUSED(ch);
-	ARG_UNUSED(user_data);
-
 	key = k_spin_lock(&s_lock);
 
-	if ((mode_flags & GS_USB_CAN_MODE_LISTEN_ONLY) != 0U) {
+	if ((mode & CAN_MODE_LISTENONLY) != 0U) {
 		s_cfg.mode = UI_MODE_LISTEN;
-	} else if ((mode_flags & GS_USB_CAN_MODE_LOOP_BACK) != 0U) {
+	} else if ((mode & CAN_MODE_LOOPBACK) != 0U) {
 		s_cfg.mode = UI_MODE_LOOPBK;
 	} else {
 		s_cfg.mode = UI_MODE_NORMAL;
 	}
 	s_cfg.nominal_kbps = nominal_kbps;
 	s_cfg.data_kbps = data_kbps;
-	s_cfg.fd_enabled = ((mode_flags & GS_USB_CAN_MODE_FD) != 0U) ? 1U : 0U;
+	s_cfg.fd_enabled = ((mode & CAN_MODE_FD) != 0U) ? 1U : 0U;
 
 	k_spin_unlock(&s_lock, key);
-
-	return 0;
 }
 
 int ui_data_event_cb(const struct device *dev, uint16_t ch, enum gs_usb_event event,
-		     void *user_data)
+			     void *user_data)
 {
 	k_spinlock_key_t key;
 

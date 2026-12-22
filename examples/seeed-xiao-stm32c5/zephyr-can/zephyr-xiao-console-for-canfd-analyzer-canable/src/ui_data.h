@@ -4,11 +4,12 @@
  * This is the Zephyr-native replacement for the reference firmware's
  * device_usb/device_fdcan/usbd_gs_can HAL glue. The LVGL pages (lv_ui_stats /
  * lv_ui_config / lv_ui_frames) read *snapshots* through the getters below on
- * the LVGL main thread; the gs_usb *_cb entry points fill the backing state
- * from the CANnectivity module's optional frame/config/event callbacks.
+ * the LVGL main thread. The example-local CAN proxy supplies frame and
+ * configuration updates; CANnectivity's upstream .event callback supplies USB
+ * channel state.
  *
- * The callback entry points are wired into `struct gs_usb_ops` in main.c, so
- * this header pulls in the gs_usb API (struct can_frame, enum gs_usb_event).
+ * Frame/configuration writers may run in CAN driver or gs_usb thread context,
+ * so they only update counters and protected snapshots, never LVGL objects.
  */
 
 #ifndef UI_DATA_H
@@ -35,7 +36,7 @@ typedef enum {
 
 /** CAN statistics snapshot (STATS page). */
 typedef struct {
-	uint32_t tx;      /* frames transmitted to the CAN bus (USB -> CAN) */
+	uint32_t tx;      /* frames submitted by the USB host (USB -> CAN) */
 	uint32_t rx;      /* frames received from the CAN bus (CAN -> USB)   */
 	uint8_t  tec;     /* TX error counter                               */
 	uint8_t  rec;     /* RX error counter                               */
@@ -76,11 +77,13 @@ typedef struct {
 /** Capture the CAN controller used for bus-state/error-count reads. */
 void ui_data_init(const struct device *can_dev);
 
-/** gs_usb_ops callbacks (assigned in main.c). */
-int ui_data_frame_cb(const struct device *dev, uint16_t ch, bool is_tx,
-		     const struct can_frame *frame, void *user_data);
-int ui_data_config_cb(const struct device *dev, uint16_t ch, uint32_t mode_flags,
-		      uint32_t nominal_kbps, uint32_t data_kbps, void *user_data);
+/** Record one frame submitted to or received from the CAN controller. */
+void ui_data_record_frame(bool is_tx, const struct can_frame *frame);
+
+/** Update the configuration displayed after a successful CAN channel start. */
+void ui_data_set_config(can_mode_t mode, uint32_t nominal_kbps, uint32_t data_kbps);
+
+/** Upstream gs_usb event callback (assigned to .event in main.c). */
 int ui_data_event_cb(const struct device *dev, uint16_t ch, enum gs_usb_event event,
 		     void *user_data);
 

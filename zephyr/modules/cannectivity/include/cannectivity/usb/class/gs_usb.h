@@ -27,7 +27,6 @@
 #define CANNECTIVITY_INCLUDE_USB_CLASS_GS_USB_H_
 
 #include <zephyr/device.h>
-#include <zephyr/drivers/can.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -600,41 +599,6 @@ typedef int (*gs_usb_event_callback_t)(const struct device *dev, uint16_t ch,
 				       enum gs_usb_event event, void *user_data);
 
 /**
- * @brief Defines the callback signature for raw CAN channel frames (RX and TX).
- *
- * @param dev Pointer to the device structure for the driver instance.
- * @param ch CAN channel number.
- * @param is_tx True if the frame is transmitted to the CAN bus, false if it was
- *              received from the CAN bus.
- * @param frame Pointer to the CAN frame.
- * @param user_data User data provided when registering the callback.
- * @return 0 on success, negative error number otherwise.
- */
-typedef int (*gs_usb_frame_callback_t)(const struct device *dev, uint16_t ch,
-				       bool is_tx, const struct can_frame *frame,
-				       void *user_data);
-
-/**
- * @brief Defines the callback signature for reporting CAN channel configuration.
- *
- * Invoked when the host starts a channel after having set the nominal bit timing
- * (and the data phase timing when CAN FD is used).
- *
- * @param dev Pointer to the device structure for the driver instance.
- * @param ch CAN channel number.
- * @param mode_flags Combination of @ref GS_USB_CAN_MODE_NORMAL, @ref
- *                   GS_USB_CAN_MODE_LISTEN_ONLY, @ref GS_USB_CAN_MODE_LOOP_BACK
- *                   and @ref GS_USB_CAN_MODE_FD.
- * @param nominal_kbps Nominal (arbitration) bitrate in kbit/s.
- * @param data_kbps Data phase bitrate in kbit/s (0 when CAN FD is not used).
- * @param user_data User data provided when registering the callback.
- * @return 0 on success, negative error number otherwise.
- */
-typedef int (*gs_usb_config_callback_t)(const struct device *dev, uint16_t ch,
-					uint32_t mode_flags, uint32_t nominal_kbps,
-					uint32_t data_kbps, void *user_data);
-
-/**
  * @brief Callback operations structure.
  */
 struct gs_usb_ops {
@@ -648,10 +612,6 @@ struct gs_usb_ops {
 	/** Optional CAN channel get termination callback */
 	gs_usb_get_termination_callback_t get_termination;
 #endif
-	/** Optional CAN channel raw frame callback (RX and TX) */
-	gs_usb_frame_callback_t frame;
-	/** Optional CAN channel configuration callback */
-	gs_usb_config_callback_t config;
 	/** CAN channel event callback */
 	gs_usb_event_callback_t event;
 };

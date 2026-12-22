@@ -11,7 +11,7 @@
   *   - Values auto-compact: 1234 / 12.9k / 1.2M / 4.29G (right-aligned, no jitter)
   *
   * Data source: ui_data_get_stats() / ui_data_get_usb_state() (Zephyr native,
-  *   fed by the gs_usb frame/event hooks + can_get_state, 5 Hz lv_timer, no new ISR).
+  *   fed by the CAN proxy + gs_usb event + can_get_state, 5 Hz lv_timer, no new ISR).
   ******************************************************************************
   */
 #include "lv_ui_stats.h"

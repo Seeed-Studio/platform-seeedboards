@@ -16,6 +16,7 @@
 #include <cannectivity/usb/class/gs_usb.h>
 
 #include "cannectivity.h"
+#include "can_console_proxy.h"
 #include "zephyr/app_version.h"
 #include "sh8501a.h"
 #include "lv_port_disp.h"
@@ -32,8 +33,6 @@ LOG_MODULE_REGISTER(main, CONFIG_CANNECTIVITY_LOG_LEVEL);
 #endif
 #endif /* CONFIG_CANNECTIVITY_BOOT_BANNER */
 
-#define CHANNEL_CAN_CONTROLLER_DT_GET(node_id) DEVICE_DT_GET(DT_PHANDLE(node_id, can_controller))
-
 /* Combined event callback: feed the UI state machine on every gs_usb event,
  * and keep the LED hook (when enabled). The CANnectivity module calls only one
  * .event entry point, so route both through here.
@@ -48,8 +47,6 @@ static int cannectivity_ui_event(const struct device *dev, uint16_t ch,
 }
 
 static const struct gs_usb_ops gs_usb_ops = {
-	.frame  = ui_data_frame_cb,
-	.config = ui_data_config_cb,
 	.event  = cannectivity_ui_event,
 #ifdef CONFIG_CANNECTIVITY_TIMESTAMP
 	.timestamp = cannectivity_timestamp_get,
@@ -64,11 +61,7 @@ int main(void)
 {
 	const struct device *gs_usb = DEVICE_DT_GET(DT_NODELABEL(gs_usb0));
 	const struct device *channels[] = {
-#if CANNECTIVITY_DT_HAS_CHANNEL
-		CANNECTIVITY_DT_FOREACH_CHANNEL_SEP(CHANNEL_CAN_CONTROLLER_DT_GET, (,))
-#else /* CANNECTIVITY_DT_HAS_CHANNEL */
-		DEVICE_DT_GET(DT_CHOSEN(zephyr_canbus))
-#endif /* !CANNECTIVITY_DT_HAS_CHANNEL */
+		can_console_proxy_get(),
 	};
 	int err;
 
@@ -78,6 +71,11 @@ int main(void)
 
 	if (!device_is_ready(gs_usb)) {
 		LOG_ERR("gs_usb USB device not ready");
+		return 0;
+	}
+
+	if (!device_is_ready(channels[0])) {
+		LOG_ERR("CAN console proxy not ready");
 		return 0;
 	}
 
@@ -133,7 +131,7 @@ int main(void)
 	 * driven by the PA0 button. The panel and LVGL live on the main thread;
 	 * the gs_usb USB/CAN path runs on its own device_next workqueue, so the
 	 * busy loop here does not stall the bridge. The UI reads its data from the
-	 * gs_usb .frame/.config/.event callbacks wired into gs_usb_ops above.
+	 * example-local CAN proxy and the upstream gs_usb .event callback above.
 	 */
 	int lcd_rc = sh8501a_init();
 	printk("[lcd] sh8501a_init rc=%d\n", lcd_rc);

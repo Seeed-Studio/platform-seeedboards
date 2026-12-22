@@ -12,7 +12,7 @@
   *     detail long press = scroll down, double click = back
   *
   * Data source: ui_data_get_history() -- read-only snapshot of the ring buffer filled
-  *   by the gs_usb frame hook (depth 16); cumulative count ui_data_get_rx_count().
+  *   by the example-local CAN proxy (depth 16); cumulative count ui_data_get_rx_count().
   ******************************************************************************
   */
 #include "lv_ui_frames.h"
