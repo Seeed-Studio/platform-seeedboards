@@ -45,7 +45,12 @@ This repository is the source of the Seeed Studio PlatformIO platform. The Git r
 
 - Run the narrowest meaningful validation for the changed behavior. A successful local package-cache build is not fork-based acceptance evidence.
 - Report only commands actually run, the PlatformIO package path used, and remaining risk. State hardware validation as not performed unless tool output or developer-supplied results establish it.
-- Before preparing a PR, keep the current branch checked out, group changes into coherent reviewable commits, and use `--force-with-lease` rather than raw `--force` for an authorized history rewrite.
+
+## Commit history
+
+- Keep the current feature branch checked out. Give each commit one independently reviewable purpose and a clear subject that describes its effect. Keep each intermediate revision buildable.
+- Before sharing the branch, review the full commit range against its base. Fold fixes, reversals and review iterations into the commits they belong to. Split unrelated changes and reword ambiguous subjects.
+- When authorized to rewrite a published feature branch, verify its remote tip first and push the cleaned history with `--force-with-lease` against that exact commit. Stop if the remote tip changes. Never use raw `--force`.
 
 ## Development notes
 
