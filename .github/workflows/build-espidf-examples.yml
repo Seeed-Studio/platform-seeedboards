@@ -1,0 +1,97 @@
+name: Build ESP-IDF Examples
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - '.github/workflows/build-espidf-examples.yml'
+      - 'platform.json'
+      - 'platform.py'
+      - 'boards/**'
+      - 'builder/**'
+      - 'families/**'
+      - 'frameworks/arduino.py'
+      - 'platform_cfg/**'
+      - 'scripts/ci/_examples_build_lib.py'
+      - 'scripts/ci/build_espidf_examples.py'
+      - 'examples/espidf-*/**'
+      - 'examples/seeed-xiao-esp32-s31/**'
+  pull_request:
+    paths:
+      - '.github/workflows/build-espidf-examples.yml'
+      - 'platform.json'
+      - 'platform.py'
+      - 'boards/**'
+      - 'builder/**'
+      - 'families/**'
+      - 'frameworks/arduino.py'
+      - 'platform_cfg/**'
+      - 'scripts/ci/_examples_build_lib.py'
+      - 'scripts/ci/build_espidf_examples.py'
+      - 'examples/espidf-*/**'
+      - 'examples/seeed-xiao-esp32-s31/**'
+  workflow_dispatch:
+
+jobs:
+  build-espidf-examples:
+    name: PlatformIO Build (examples / espidf)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('.github/workflows/build-espidf-examples.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Cache PlatformIO (upstream platform & packages)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/seeed-esp-tools
+            ~/.platformio/seeed-upstream
+            ~/.platformio/platforms
+            ~/.platformio/packages
+          # Keyed on the package matrix and the upstream lock, NOT on
+          # platform source files: a PR touching builder code must not
+          # invalidate the multi-hundred-MB platform/package cache and
+          # force a fresh upstream git clone every run.
+          key: ${{ runner.os }}-pio-pkgs-${{ hashFiles('platform.json', 'families/*.py') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-pkgs-
+
+      - name: Cache PlatformIO (core tools)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/tools
+          key: ${{ runner.os }}-platformio-${{ hashFiles('.github/workflows/build-espidf-examples.yml') }}
+
+      - name: Install pioarduino Core
+        run: |
+          python -m venv ~/.platformio/penv
+          ~/.platformio/penv/bin/python -m pip install --upgrade pip "pioarduino==6.2.0"
+          echo "$HOME/.platformio/penv/bin" >> "$GITHUB_PATH"
+
+      - name: Build ESP-IDF examples (all envs)
+        run: python scripts/ci/build_espidf_examples.py --log-dir .pio-ci-logs/espidf --quiet
+
+      - name: Upload ESP-IDF build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pio-logs-espidf
+          path: .pio-ci-logs/espidf
+          if-no-files-found: ignore

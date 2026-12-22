@@ -15,6 +15,7 @@ on:
       - 'scripts/ci/_examples_build_lib.py'
       - 'scripts/ci/build_arduino_examples.py'
       - 'examples/arduino-*/**'
+      - 'examples/espidf-arduino-*/**'
       - 'examples/seeed-xiao-ch32x035/**'
   pull_request:
     paths:
@@ -29,6 +30,7 @@ on:
       - 'scripts/ci/_examples_build_lib.py'
       - 'scripts/ci/build_arduino_examples.py'
       - 'examples/arduino-*/**'
+      - 'examples/espidf-arduino-*/**'
       - 'examples/seeed-xiao-ch32x035/**'
   workflow_dispatch:
 
