@@ -41,6 +41,12 @@ This repository is the source of the Seeed Studio PlatformIO platform. The Git r
 - Preserve existing board IDs, example paths, framework choices, upload/debug behavior, package versions, and firmware formats unless the requested change explicitly alters that contract.
 - Do not add speculative board, framework, package, or compatibility behavior without a current consumer and representative validation.
 
+## UF2 tool reuse
+
+- All UF2 work must reuse the shared tools in `builder/tools/`. Use `uf2_targets.py` for SCons targets and upload commands, `uf2conv.py` for image conversion, and `uf2upload.py` for bootloader triggering, drive discovery, waiting, and file transfer.
+- Never copy or reimplement shared UF2 logic in a board, family, or example. If a reusable capability is missing, extend the shared tool and preserve existing callers.
+- Put board values in `boards/<board-id>.json`. Keep only hardware-specific behavior, such as partition checks, in the family adapter. Follow the CH32 and STM32C5 builders for integration examples.
+
 ## Evidence and completion claims
 
 - Run the narrowest meaningful validation for the changed behavior. A successful local package-cache build is not fork-based acceptance evidence.
