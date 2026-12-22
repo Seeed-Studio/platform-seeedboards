@@ -1,0 +1,42 @@
+{
+  "build": {
+    "chip_family": "esp32",
+    "core": "esp32",
+    "mcu": "esp32s31",
+    "f_cpu": "320000000L",
+    "f_flash": "80000000L",
+    "flash_mode": "qio",
+    "hwids": [["0x2886", "0x8096"]]
+  },
+  "connectivity": [
+    "wifi",
+    "bluetooth"
+  ],
+  "frameworks": [
+    "espidf"
+  ],
+  "name": "Seeed Studio XIAO ESP32-S31 Sense",
+  "debug": {
+    "openocd_target": "esp32s31.cfg"
+  },
+  "upload": {
+    "flash_size": "32MB",
+    "maximum_ram_size": 524288,
+    "maximum_size": 2097152,
+    "offset_address": "0x0",
+    "protocol": "uf2",
+    "protocols": [
+      "uf2",
+      "esptool"
+    ],
+    "require_upload_port": false,
+    "speed": 460800,
+    "uf2": {
+      "family_id": "0x3101F7C1",
+      "volume_label": "XIAOS31BOOT",
+      "partition_table": "builder/families/espressif/partitions-s31-tinyuf2.csv"
+    }
+  },
+  "url": "https://wiki.seeedstudio.com/",
+  "vendor": "Seeed Studio"
+}

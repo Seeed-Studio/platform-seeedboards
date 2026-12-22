@@ -101,7 +101,7 @@ class Esp32Family(ChipFamily):
         (("esp32s2", "esp32s3"),
          ("toolchain-xtensa-esp-elf", "toolchain-riscv32-esp"),
          ()),
-        (("esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32h2", "esp32p4"),
+        (("esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32h2", "esp32p4", "esp32s31"),
          ("toolchain-riscv32-esp",),
          ("toolchain-xtensa-esp-elf", "toolchain-esp32ulp")),
     )
@@ -217,7 +217,7 @@ class Esp32Family(ChipFamily):
             board.manifest["upload"]["protocol"] = "esptool"
 
         debug = board.manifest.get("debug", {})
-        non_debug_protocols = ["esptool", "espota"]
+        non_debug_protocols = ["esptool", "espota", "uf2", "dfu", "custom"]
         supported_debug_tools = [
             "cmsis-dap",
             "esp-prog",
@@ -233,7 +233,7 @@ class Esp32Family(ChipFamily):
         ]
 
         if board.get("build.mcu", "") in ("esp32c3", "esp32c5",
-                                          "esp32c6", "esp32s3", "esp32h2"):
+                                          "esp32c6", "esp32s3", "esp32h2", "esp32s31"):
             supported_debug_tools.append("esp-builtin")
 
         upload_protocol = board.manifest.get("upload", {}).get("protocol")
@@ -309,7 +309,8 @@ class Esp32Family(ChipFamily):
         from platformio.public import to_unix_path
 
         build_extra_data = debug_config.build_data.get("extra", {})
-        flash_images = build_extra_data.get("flash_images", [])
+        app_only = build_extra_data.get("uf2_app_only", False)
+        flash_images = [] if app_only else build_extra_data.get("flash_images", [])
 
         if "openocd" in (debug_config.server or {}).get("executable", ""):
             debug_config.server["arguments"].extend(
@@ -318,7 +319,7 @@ class Esp32Family(ChipFamily):
 
         ignore_conds = [
             debug_config.load_cmds != ["load"],
-            not flash_images,
+            not flash_images and not app_only,
             not all([os.path.isfile(item["path"]) for item in flash_images]),
         ]
 
@@ -390,14 +391,19 @@ class Esp32Family(ChipFamily):
     # -- builder side ----------------------------------------------------
 
     def build_script(self, platform, board):
-        """The board-level build script is the upstream pioarduino
-        builder/main.py itself (env assembly, upload matrix, filesystem
-        images, diagnostics). The former local esp build script
-        was an official-v6.9.0-era copy of the same file;
-        this returns to the upstream mainline. Host-side expectations
-        the upstream builder has of its platform object are adapted by
-        families/upstream.py / setup_python_env below."""
+        if board.get("upload.uf2", {}):
+            return join(self.host_dir(), "builder", "families", "espressif", "build.py")
         return join(upstream_dir(self), "builder", "main.py")
+
+    def get_build_hooks(self, framework, board=None):
+        if framework == "espidf" and board and board.get("upload.uf2", {}):
+            return [self._preserve_uf2_base]
+        return []
+
+    @staticmethod
+    def _preserve_uf2_base(env, board):
+        # Let upstream assemble app-only esptool and OpenOCD commands.
+        env.Replace(UF2_FACTORY_IMAGES=env.get("FLASH_EXTRA_IMAGES", []), FLASH_EXTRA_IMAGES=[])
 
     def setup_python_env(self, platform, env):
         """Host adapter for the upstream builder's
