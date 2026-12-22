@@ -1,0 +1,29 @@
+menu "XIAO ESP32-S31 BSP"
+
+    config BSP_I2C_NUM
+        int "I2C controller number used by the BSP bus"
+        default 0
+        help
+            I2C port index passed to i2c_new_master_bus() by bsp_i2c_init().
+
+    config BSP_I2C_PULLUP
+        bool "Enable internal pull-ups on the BSP I2C bus"
+        default n
+        help
+            The board has no external I2C pull-ups; enable the internal
+            weak ones (fine for bring-up; for high-speed/waveform tests an
+            external pull-up is still recommended).
+
+    config BSP_CONSOLE_USE_CDC
+        bool "Console backend: TinyUSB CDC (redirects stdio to USB)"
+        default n
+        help
+            n (default, bring-up): console on UART0 (D6/D7). Logs, commands
+            and responses all stay on UART0; TinyUSB is not initialised at
+            all, so nothing can ever take the output away from the UART.
+
+            y (product form): TinyUSB CDC-ACM console on the USB-C port
+            (OTG HS, VID:PID 2886:8096). Setting this port to 1200 baud
+            restarts the board into the installed TinyUF2 bootloader.
+
+endmenu
