@@ -31,6 +31,18 @@ struct can_console_proxy_data {
 
 static struct can_console_proxy_data proxy_data;
 
+#define CAN_CONSOLE_PROXY_MAX_RX_FILTERS 8U
+
+struct can_console_proxy_rx_filter {
+	can_rx_callback_t callback;
+	void *user_data;
+	int filter_id;
+	bool active;
+};
+
+static struct can_console_proxy_rx_filter
+	proxy_rx_filters[CAN_CONSOLE_PROXY_MAX_RX_FILTERS];
+
 static struct can_console_proxy_data *proxy_data_get(const struct device *dev)
 {
 	return dev->data;
@@ -140,15 +152,74 @@ static int proxy_send(const struct device *dev, const struct can_frame *frame,
 	return can_send(data->real_can, frame, timeout, callback, user_data);
 }
 
+static void proxy_rx_dispatch(const struct device *dev, struct can_frame *frame,
+			      void *user_data)
+{
+	struct can_console_proxy_rx_filter *rx_filter = user_data;
+
+	if ((rx_filter == NULL) || (rx_filter->callback == NULL)) {
+		return;
+	}
+
+	/* One M_CAN filter invokes one callback. Fan it out to UI and CANnectivity. */
+	ui_data_record_frame(false, frame);
+	rx_filter->callback(dev, frame, rx_filter->user_data);
+}
+
 static int proxy_add_rx_filter(const struct device *dev, can_rx_callback_t callback,
 			       void *user_data, const struct can_filter *filter)
 {
-	return can_add_rx_filter(proxy_data_get(dev)->real_can, callback, user_data, filter);
+	struct can_console_proxy_data *data = proxy_data_get(dev);
+	struct can_console_proxy_rx_filter *rx_filter = NULL;
+	int filter_id;
+	size_t i;
+
+	for (i = 0U; i < ARRAY_SIZE(proxy_rx_filters); i++) {
+		if (!proxy_rx_filters[i].active) {
+			rx_filter = &proxy_rx_filters[i];
+			break;
+		}
+	}
+
+	if (rx_filter == NULL) {
+		return -ENOSPC;
+	}
+
+	rx_filter->callback = callback;
+	rx_filter->user_data = user_data;
+	rx_filter->filter_id = -1;
+	rx_filter->active = true;
+
+	filter_id = can_add_rx_filter(data->real_can, proxy_rx_dispatch, rx_filter, filter);
+	if (filter_id < 0) {
+		rx_filter->active = false;
+		rx_filter->callback = NULL;
+		rx_filter->user_data = NULL;
+		return filter_id;
+	}
+
+	rx_filter->filter_id = filter_id;
+	return filter_id;
 }
 
 static void proxy_remove_rx_filter(const struct device *dev, int filter_id)
 {
-	can_remove_rx_filter(proxy_data_get(dev)->real_can, filter_id);
+	struct can_console_proxy_data *data = proxy_data_get(dev);
+	size_t i;
+
+	for (i = 0U; i < ARRAY_SIZE(proxy_rx_filters); i++) {
+		if (proxy_rx_filters[i].active &&
+		    (proxy_rx_filters[i].filter_id == filter_id)) {
+			can_remove_rx_filter(data->real_can, filter_id);
+			proxy_rx_filters[i].active = false;
+			proxy_rx_filters[i].callback = NULL;
+			proxy_rx_filters[i].user_data = NULL;
+			proxy_rx_filters[i].filter_id = -1;
+			return;
+		}
+	}
+
+	LOG_WRN("attempted to remove unknown RX filter %d", filter_id);
 }
 
 #ifdef CONFIG_CAN_MANUAL_RECOVERY_MODE
@@ -206,27 +277,11 @@ static struct can_driver_api proxy_api = {
 #endif
 };
 
-static void proxy_ui_rx_callback(const struct device *dev, struct can_frame *frame,
-				 void *user_data)
-{
-	ARG_UNUSED(dev);
-	ARG_UNUSED(user_data);
-
-	/* This may run in ISR context: only copy data and update counters/history. */
-	ui_data_record_frame(false, frame);
-}
-
 static int can_console_proxy_init(const struct device *dev)
 {
-	static const struct can_filter ui_filters[] = {
-		{ .id = 0U, .mask = 0U, .flags = 0U },
-		{ .id = 0U, .mask = 0U, .flags = CAN_FILTER_IDE },
-	};
 	const struct can_driver_api *real_api;
 	struct can_console_proxy_data *data = dev->data;
 	const struct device *real_can = DEVICE_DT_GET(DT_CHOSEN(zephyr_canbus));
-	int filter_id;
-	size_t i;
 
 	if (!device_is_ready(real_can)) {
 		LOG_ERR("real CAN controller is not ready");
@@ -245,15 +300,6 @@ static int can_console_proxy_init(const struct device *dev)
 	proxy_api.timing_data_min = real_api->timing_data_min;
 	proxy_api.timing_data_max = real_api->timing_data_max;
 #endif
-
-	/* Independent filters let the UI and CANnectivity receive the same frames. */
-	for (i = 0U; i < ARRAY_SIZE(ui_filters); i++) {
-		filter_id = can_add_rx_filter(real_can, proxy_ui_rx_callback, NULL, &ui_filters[i]);
-		if (filter_id < 0) {
-			LOG_ERR("failed to add UI RX filter %u: %d", i, filter_id);
-			return filter_id;
-		}
-	}
 
 	LOG_INF("CAN console proxy attached to %s", real_can->name);
 	return 0;

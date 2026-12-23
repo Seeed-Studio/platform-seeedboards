@@ -300,8 +300,9 @@ USB/CAN options are in `zephyr/prj.conf`; device-tree changes are in
 - CANnectivity remains unmodified. `src/can_console_proxy.c` registers an
   example-local Zephyr CAN device between CANnectivity and the real
   `zephyr,canbus` controller. It forwards the complete `can_driver_api`, records
-  host-submitted TX frames, mirrors RX frames through independent filters, and
-  captures timing/mode/start updates for CONFIG. Only the upstream `.event`
+  host-submitted TX frames, mirrors RX frames by wrapping each CANnectivity
+  filter callback (the M_CAN invokes only the callback associated with the
+  matching hardware filter), and captures timing/mode/start updates for CONFIG. Only the upstream `.event`
   callback is registered in `src/main.c`.
 - The proxy is compiled only by this example. Other examples continue to pass
   their real CAN controller directly to CANnectivity or their own application.
