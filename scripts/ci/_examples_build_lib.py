@@ -47,7 +47,7 @@ def find_platformio_projects(examples_dir: Path) -> list[Path]:
 
 
 def project_category_prefix(project_relpath: Path) -> str | None:
-    # project_relpath like: examples/zephyr-epaper/2inch13
+    # project_relpath like: examples/seeed-xiao-nrf54l15/zephyr-epaper/2inch13
     parts = project_relpath.parts
     if len(parts) < 2:
         return None

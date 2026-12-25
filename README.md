@@ -110,7 +110,7 @@ APPROTECT, erase application flash, and program a known-good Zephyr blink
 firmware. This is a recovery image, not the factory test firmware and not a
 full restoration of manufacturing data.
 
-The recovery image is built from `examples/zephyr-blink` using the
+The recovery image is built from `examples/seeed-xiao-nrf54lm20a/zephyr-blink` using the
 `seeed-xiao-nrf54lm20a` environment. Its SHA-256 checksum is recorded in
 `scripts/factory_reset/firmware_lm20a_blink.sha256`.
 
