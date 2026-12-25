@@ -28,6 +28,8 @@
 
 #include <cmsis_core.h>
 
+#include <xiao_stm32c5_usb_msg.h>
+
 /* TinyUF2 protocol constants (must match the bootloader). It reserves the
  * last word of SRAM1 (_board_dfu_dbl_tap = ORIGIN + LENGTH - 4) and checks
  * it for the magic on boot; a soft reset keeps SRAM, only power-on clears
@@ -76,29 +78,16 @@ static void dfu_msg_cb(struct usbd_context *const ctx,
 
 static int xiao_stm32c5_dfu_trigger_init(void)
 {
-	unsigned int count = 0U;
-
 	k_work_init(&trigger_work, trigger_fn);
 
-	/* Every context the board (board.c) or a sample created: the trigger
-	 * holds no reference to the board's, so a sample that brings its own
-	 * CDC ACM device gets it too. A context that already has an owner
-	 * callback is left alone (one callback per context, -EALREADY); with
-	 * no context at all the trigger stays unarmed and the double-tap
-	 * fallback still works.
+	/* The board hub owns Zephyr's single callback slot and dispatches this
+	 * listener together with any other board or application listeners.
 	 */
-	STRUCT_SECTION_FOREACH(usbd_context, ctx) {
-		if (usbd_msg_register_cb(ctx, dfu_msg_cb) == 0) {
-			count++;
-		}
-	}
-
-	printk("[usb-dfu] armed on %u USB context(s)\n", count);
-	return 0;
+	return xiao_stm32c5_usb_msg_subscribe(dfu_msg_cb);
 }
-/* The contexts are static (USBD_DEVICE_DEFINE), so the registration does not
- * depend on usbd_init() having run; APPLICATION level, after board.c's own
- * init at the same priority, keeps the order readable.
+/* The hub registers its callback at POST_KERNEL, before APPLICATION-level USB
+ * bring-up. This keeps the callback slot reserved before any USB messages are
+ * delivered.
  */
 SYS_INIT(xiao_stm32c5_dfu_trigger_init, APPLICATION,
 	 CONFIG_APPLICATION_INIT_PRIORITY);
