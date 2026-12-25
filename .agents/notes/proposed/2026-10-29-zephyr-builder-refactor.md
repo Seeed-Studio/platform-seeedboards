@@ -1,6 +1,6 @@
 # Zephyr builder: fixes as data, one module provisioner, board-owned DFU triggers
 
-Status: proposed — implemented on `feature/zephyr-builder-refactor` (PR #130, draft, base `platform-1.2.1`); maintenance paused 2026-12-16 before the hardware matrix and the merge.
+Status: proposed — implementation is on `feature/zephyr-builder-refactor` (PR #130, draft, base `dev`); planned release version is `1.2.2`. Hardware validation remains open.
 
 ## Context
 
@@ -45,7 +45,7 @@ AGENTS.md commit-history rules it follows):
 4. `refactor(zephyr): one provisioner, one registration channel for modules` — P6, P8, P9. `zephyr/modules/<name>/` is a module; `pin.yml` carries the gate (`boards` / `families` / `prj_conf_tokens`) and, for external sources, `remote`/`revision`/`override_env`. Vendored modules refresh-copy into the framework cache; external stubs clone the pinned revision (reconciled against a `.pin` record on every cache hit) and apply their own `fixes/`. Everything registers through `ZEPHYR_EXTRA_MODULES`, which reaches sysbuild child images; the CMakeCache injection patch is retired. `zephyr/modules/` now holds only CANnectivity and the two Edge AI stubs.
 5. `refactor(stm32): the 1200-bps UF2 trigger becomes board code` — P10. `zephyr/stm32/boards/seeed/xiao_stm32c5/board.c` owns the USB identity and bring-up (`XIAO_STM32C5_USB_VID/PID`, derived `XIAO_STM32C5_USB_AUTOBRINGUP` = `USB_DEVICE_STACK_NEXT && !USBD_GS_USB`, so a sample with its own USB context such as the gs_usb CAN bridge keeps the board context out); `xiao_stm32c5_cdc_touch_dfu.c` rides along on the contexts that exist and enters TinyUF2 with the double-tap magic. `CDC_TOUCH_DFU` defaults to the bring-up. The nRF trigger stays as 1.2.0 shipped it; the families share no code.
 6. `refactor(zephyr): env preparation becomes a step table, venv pip skips on digest` — P11. `PREP_STEPS` lists the prep chain; the marker records `deps_sha` only after both pip installs succeed and keeps `"version": "1.0.0"`, which must equal the engine's `ZEPHYR_ENV_VERSION` or the two layers recreate the venv in a ping-pong.
-7. `refactor(zephyr): the builder moves under builder/frameworks/zephyr/, prefixes dropped` — the six files as `main.py`, `lease.py`, `modules.py`, `fixes.py`, `patch.py`, `override.py`; bare-name imports from the directory on `sys.path`, unchanged.
+7. `refactor(zephyr): the builder moves under builder/frameworks/zephyr/, prefixes dropped` — the builder modules as `main.py`, `fixes.py`, `boards.py`, `lease.py`, `modules.py`, `patch.py`, `override.py`; bare-name imports from the directory on `sys.path`, unchanged.
 
 ## Alternatives considered
 
@@ -75,21 +75,20 @@ zephyr-can-bridge-gsusb with the board context and trigger compiled out,
 Not done: the STM32C5 hardware chain (1200-bps touch -> XIAOC5BOOT -> uf2
 copy) with the ride-along trigger; trigger-off current on the stm32c5
 power-measure samples; the 20B / 20A-V2 touch re-run on this base; the
-edgeai-hello-ei sample (external clone path) on the rebased tree; the CI
-workflows on the branch.
+edgeai-hello-ei external-module clone path on the rebased tree.
 
 ## Resuming
 
 The branch head is on the `cumin777` fork (`feature/zephyr-builder-refactor`,
-PR #130 against `platform-1.2.1`); the pre-rebase head of the series is kept
-as `backup/zephyr-builder-refactor-pre-rebase-1215` on the same fork. Resume
-with the hardware items above, dispatch the zephyr and board-manifest
-workflows on the branch, bump `platform.json` on `platform-1.2.1` past the
-1.2.0 tag, then merge and move this note to `implemented/`.
+PR #130 against `dev`); the pre-rebase head of the series is kept as
+`backup/zephyr-builder-refactor-pre-rebase-1215` on the same fork. The planned
+release version is `1.2.2`. Before shipping, complete the hardware items above
+and ensure `platform.json` on `dev` names `1.2.2` for the `dev` -> `main`
+release PR. After the change ships, move this note to `implemented/`.
 
 ## Related files
 
-- `builder/frameworks/zephyr/` (main, lease, modules, fixes, patch, override)
+- `builder/frameworks/zephyr/` (main, package, boards, lease, modules, patch, override)
 - `zephyr/fixes/`, `zephyr/<family>/boards/seeed/<board>/fixes/`, `zephyr/modules/`, `zephyr/README.md`
 - `zephyr/stm32/boards/seeed/xiao_stm32c5/{board.c,xiao_stm32c5_cdc_touch_dfu.c,Kconfig.defconfig}`
 - `scripts/ci/verify_zephyr_routing.py`, `scripts/ci/verify_board_manifests.py`

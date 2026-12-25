@@ -157,9 +157,10 @@ builds (`scripts/ci/framework_digest.py`) and fails on any difference.
 ## Tooling layout
 
 - `builder/frameworks/zephyr/main.py`      — orchestrator: boards copy, env prep, module provisioning, fixes, engine SConscript
+- `builder/frameworks/zephyr/boards.py`    — board-definition copier
 - `builder/frameworks/zephyr/lease.py`     — the lease every edit under the package goes through (see above)
 - `builder/frameworks/zephyr/modules.py`   — module provisioner (pin.yml gates, vendored refresh, pinned clones)
-- `builder/frameworks/zephyr/fixes.py`     — fixes walker (framework + board + module level, baseline gating)
+- `builder/frameworks/zephyr/fixes.py`       — fixes walker (framework + board + module level, baseline gating)
 - `builder/frameworks/zephyr/patch.py`     — executor A: applies one `.patch` (idempotent, new-block-first)
 - `builder/frameworks/zephyr/override.py`  — executor B: copies one override (baseline verification)
 

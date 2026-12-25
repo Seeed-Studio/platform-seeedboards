@@ -90,7 +90,7 @@ projects build, and it outlives the build that needed it.
 
 ## Related files
 
-- `builder/frameworks/zephyr/lease.py`, `builder/frameworks/zephyr/main.py`,
+- `builder/frameworks/zephyr/lease.py`, `builder/frameworks/zephyr/main.py`, `builder/frameworks/zephyr/boards.py`,
   `builder/frameworks/zephyr/fixes.py`, `builder/frameworks/zephyr/patch.py`,
   `builder/frameworks/zephyr/override.py`
 - `scripts/ci/framework_digest.py`,

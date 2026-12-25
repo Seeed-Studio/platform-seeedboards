@@ -21,7 +21,6 @@ https://github.com/zephyrproject-rtos/zephyr
 
 from os.path import join
 import subprocess
-import glob
 import os
 import json
 import shutil
@@ -80,26 +79,9 @@ from lease import FrameworkLease
 lease = FrameworkLease(framework_dir)
 lease.hold()
 
-# Copy custom board definitions into Zephyr framework boards directory
-# so that Zephyr CMake can discover them during build configuration.
-# Note: We intentionally use copytree instead of symlink on all platforms.
-# Python's pathlib.Path.rglob() (used by Zephyr's list_boards.py) does not
-# follow symlink directories by default, which makes symlinked boards
-# invisible to CMake on macOS/Linux.
-# Board definitions live in per-family board roots: zephyr/<family>/boards/seeed/<board>.
-# Each family root is a standalone Zephyr board root; adding a family requires no
-# builder change (the glob below picks it up). zephyr/nrf is the root the wiki tells
-# users to add to nRF Connect Board Roots, so it may only contain boards whose SoC and
-# drivers exist unpatched in the target SDK — a board referencing a SoC missing from
-# the SDK (e.g. xiao_stm32c5's stm32c5a3xx in NCS) breaks the extension's SoC cache
-# for every board. Boards that depend on framework fixes belong in their own family
-# root (zephyr/stm32) and reach the framework only through this copy step.
-# glob() also returns files; a non-directory here would make os.listdir()
-# below raise and kill every build, so keep directories only.
-platform_board_source_roots = [p for p in sorted(glob.glob(
-    join(platform_dir, "zephyr", "*", "boards", "*"))) if os.path.isdir(p)]
-framework_boards_dir = join(framework_dir, "boards", "arm")
-framework_vendor_boards_dir = join(framework_dir, "boards", "seeed")
+from boards import copy_boards  # noqa: E402
+
+copy_boards(platform_dir, framework_dir, lease)
 
 def _get_framework_version():
     global framework_version
@@ -124,35 +106,6 @@ def _get_framework_version():
     framework_version = f"{major}.{minor}.{patch}"
     return framework_version
 
-
-def _board_copy_mode():
-    # The framework package is persistent across PlatformIO projects. Refresh
-    # every bundled board so changes in this platform package (DTS, pinctrl,
-    # Kconfig, or board metadata) are not hidden by a stale framework copy.
-    return "refresh"
-
-
-if platform_board_source_roots:
-    os.makedirs(framework_vendor_boards_dir, exist_ok=True)
-    board_copy_mode = _board_copy_mode()
-    for platform_boards_dir in platform_board_source_roots:
-        for board_name_dir in os.listdir(platform_boards_dir):
-            src = join(platform_boards_dir, board_name_dir)
-            dst = join(framework_vendor_boards_dir, board_name_dir)
-            stale_arm_dst = join(framework_boards_dir, board_name_dir)
-            if not os.path.isdir(src):
-                continue
-            # A copy left under boards/arm/ by an older version of this
-            # platform; the Zephyr tree ships none of our boards there, so
-            # it is ours to remove for good, not something to restore.
-            if os.path.isdir(stale_arm_dst):
-                shutil.rmtree(stale_arm_dst)
-            if board_copy_mode == "missing-only" and os.path.exists(dst):
-                continue
-            # Refresh copied board definitions on every build so local DTS/Kconfig
-            # changes always override any stale board copies inside the framework.
-            lease.copy_tree(src, dst)
-            print(f"Copied board: {board_name_dir} -> {dst}")
 
 def _get_zephyr_venv_dir():
     return join(
